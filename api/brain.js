@@ -2,19 +2,19 @@ import { checkPasscode } from './_lib/auth.js';
 import { cleanConnections } from './_lib/connections.js';
 import { json, readJson, upstreamError } from './_lib/http.js';
 import { libraryKey, loadLibrary } from './_lib/library.js';
-import { BRAIN_MODEL, DEEP_MODEL, MCP_BETA, WEB_SEARCH_TOOL, buildSystemPrompt, cleanMessages, replyTokens } from './_lib/prompt.js';
+import { BRAIN_MODEL, DEEP_MODEL, MCP_BETA, WEB_SEARCH_TOOL, buildSystemPrompt, cleanMessages, cleanScreen, replyTokens, todayLine } from './_lib/prompt.js';
 import { routed, wantsDepth } from './_lib/route.js';
 import { spotifyConfigured } from './_lib/spotify.js';
 import { createSseTextParser } from './_lib/sse.js';
 
 /** One streamed call to the model: the quick one by default, the stronger one for the 'deep' tier. */
-function ask(key, tier, messages, connections, library, can, signal) {
+function ask(key, tier, messages, connections, library, can, more, signal) {
   const tools = can.web ? [WEB_SEARCH_TOOL] : [];
   const headers = { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' };
   const payload = {
     model: tier === 'deep' ? DEEP_MODEL : BRAIN_MODEL,
     max_tokens: replyTokens(tier, connections.length > 0),
-    system: buildSystemPrompt(connections, tier, library, can),
+    system: buildSystemPrompt(connections, tier, library, can, more),
     messages,
     stream: true,
   };
@@ -68,8 +68,9 @@ function toStream(pieces) {
 }
 
 /**
- * POST {messages, connections?} -> the reply as a plain text stream. The quick
- * model answers unless he asks for depth or it hands the turn over.
+ * POST {messages, connections?, zone?, screen?} -> the reply as a plain text
+ * stream. The quick model answers unless he asks for depth or it hands the turn
+ * over. `zone` is his time zone and `screen` describes what is kept on his board.
  */
 export default {
   async fetch(request) {
@@ -89,7 +90,8 @@ export default {
     const library = await loadLibrary();
     // Logging needs the same store key as the records, so offer it only when that key is set.
     const can = { log: Boolean(libraryKey()), music: spotifyConfigured(), web: process.env.ATLAS_WEB_SEARCH !== 'off' };
-    const upstream = await ask(key, tier, messages, connections, library, can, request.signal);
+    const more = { today: todayLine(new Date(), body?.zone), screen: cleanScreen(body?.screen) };
+    const upstream = await ask(key, tier, messages, connections, library, can, more, request.signal);
     if (!upstream.ok || !upstream.body) return upstreamError(upstream, 'Claude');
 
     const first = textPieces(upstream);
@@ -97,7 +99,7 @@ export default {
       tier === 'deep'
         ? first
         : routed(first, async function* deeper() {
-            const stronger = await ask(key, 'deep', messages, connections, library, can, request.signal);
+            const stronger = await ask(key, 'deep', messages, connections, library, can, more, request.signal);
             if (!stronger.ok || !stronger.body) throw new Error('The deeper answer could not be reached');
             yield* textPieces(stronger);
           });

@@ -3,6 +3,8 @@ import brain from './brain.js';
 import earsToken from './ears-token.js';
 import speak from './speak.js';
 import { resetLibraryCache } from './_lib/library.js';
+import image from './image.js';
+import { resetPictureCache } from './_lib/pictures.js';
 import log from './log.js';
 import spotifyCallback from './spotify/callback.js';
 import spotifyStart from './spotify/start.js';
@@ -386,4 +388,61 @@ test('every function refuses a wrong passcode', async () => {
   ]);
   expect(results.map((r) => r.status)).toEqual([401, 401, 401]);
   expect(outbound).not.toHaveBeenCalled();
+});
+
+const wikiAnswer = () =>
+  Response.json({ query: { pages: [{ pageid: 1, index: 1, title: 'Eiffel Tower', fullurl: 'https://en.wikipedia.org/wiki/Eiffel_Tower', thumbnail: { source: 'https://upload.wikimedia.org/e.jpg', width: 640, height: 853 } }] } });
+
+test('image lookup needs the passcode and something to look up', async () => {
+  configure();
+  resetPictureCache();
+  const outbound = provider(wikiAnswer);
+  expect((await image.fetch(call('/api/image?q=Eiffel%20Tower', { method: 'GET', key: 'nope' }))).status).toBe(401);
+  expect((await image.fetch(call('/api/image?q=', { method: 'GET' }))).status).toBe(400);
+  expect((await image.fetch(call('/api/image?q=x', { method: 'POST', body: {} }))).status).toBe(405);
+  expect(outbound).not.toHaveBeenCalled();
+});
+
+test('image lookup answers with the picture and where it came from', async () => {
+  configure();
+  resetPictureCache();
+  provider(wikiAnswer);
+  const res = await image.fetch(call('/api/image?q=Eiffel%20Tower', { method: 'GET' }));
+  expect(res.status).toBe(200);
+  expect(await res.json()).toEqual({ url: 'https://upload.wikimedia.org/e.jpg', title: 'Eiffel Tower', page: 'https://en.wikipedia.org/wiki/Eiffel_Tower', width: 640, height: 853 });
+});
+
+test('image lookup says so plainly when there is no picture', async () => {
+  configure();
+  resetPictureCache();
+  provider(() => Response.json({ batchcomplete: true }));
+  const res = await image.fetch(call('/api/image?q=zzzz', { method: 'GET' }));
+  expect(res.status).toBe(404);
+  expect((await res.json()).error).toBe('No picture found');
+});
+
+test('the brain is told the date where he is and what is kept on his screen', async () => {
+  configure({ ANTHROPIC_API_KEY: 'k' });
+  resetLibraryCache();
+  const outbound = provider(() => new Response(chunked([sseDelta('Okay.')]), { headers: { 'content-type': 'text/event-stream' } }));
+  const res = await brain.fetch(call('/api/brain', { body: { ...hello, zone: 'America/New_York', screen: 'tracker "Lifting": 3 days in a row\u0000\nlist "Packing"' } }));
+  expect(res.status).toBe(200);
+  await res.text();
+  const system = JSON.parse(outbound.mock.calls.at(-1)[1].body).system;
+  expect(system).toMatch(/Right now it is \w+day, \w+ \d{1,2}, \d{4}/);
+  expect(system).toContain('(America/New_York)');
+  expect(system).toContain('tracker "Lifting": 3 days in a row\nlist "Packing"');
+});
+
+test('a screen description that is not text, or a made-up time zone, is ignored rather than trusted', async () => {
+  configure({ ANTHROPIC_API_KEY: 'k' });
+  resetLibraryCache();
+  const outbound = provider(() => new Response(chunked([sseDelta('Okay.')]), { headers: { 'content-type': 'text/event-stream' } }));
+  const res = await brain.fetch(call('/api/brain', { body: { ...hello, zone: 'Mars/Olympus', screen: { evil: true } } }));
+  expect(res.status).toBe(200);
+  await res.text();
+  const system = JSON.parse(outbound.mock.calls.at(-1)[1].body).system;
+  expect(system).toContain('Right now it is');
+  expect(system).not.toContain('Mars');
+  expect(system).not.toContain('Kept on his screen');
 });

@@ -54,5 +54,12 @@ test('streamReply hands over each piece as it arrives and returns the whole repl
   expect(pieces.join('')).toBe(full);
   expect(pieces.length).toBeGreaterThanOrEqual(1);
   expect(outbound.mock.calls[0][0]).toBe('/api/brain');
-  expect(JSON.parse(outbound.mock.calls[0][1].body as string)).toEqual({ messages });
+  // His time zone always goes along, so the brain knows what day it is where he is.
+  const sent = JSON.parse(outbound.mock.calls[0][1].body as string);
+  expect(sent.messages).toEqual(messages);
+  expect(typeof sent.zone).toBe('string');
+  expect(sent.screen).toBeUndefined();
+
+  await streamReply(messages, () => {}, new AbortController().signal, [], 'tracker "Lifting": 3 days in a row');
+  expect(JSON.parse(outbound.mock.calls[1][1].body as string).screen).toBe('tracker "Lifting": 3 days in a row');
 });

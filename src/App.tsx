@@ -7,8 +7,10 @@ import { Meter, Panel } from './hud/charts';
 import { Music } from './hud/Music';
 import { Connections, type Status } from './hud/Connections';
 import { Core, type Phase, type Signals } from './hud/Core';
+import { TAB_ICONS, Tabs, type TabDef } from './hud/Tabs';
 import { estimateCost, type VoiceProvider } from './hud/stats';
-import { parseVisual, placeCard, type Card } from './hud/visual';
+import { describeKept, loadKept, saveKept } from './hud/kept';
+import { MAX_KEPT, parseVisual, placeCard, type Card } from './hud/visual';
 import { streamReply } from './loop/brain';
 import { createConversation, type Turn } from './loop/conversation';
 import { demoAudio, demoEars, demoLevels, demoPlay, demoReply } from './loop/demo';
@@ -22,11 +24,11 @@ const DEMO = PINNED_DEMO || new URLSearchParams(window.location.search).has('dem
 // The monthly ceiling from the design; the cost panel measures the projection against it.
 const BUDGET_USD = 20;
 type View = 'atlas' | 'connections' | 'cost' | 'system';
-const VIEWS: Array<[View, string]> = [
-  ['atlas', 'Atlas'],
-  ['connections', 'Connections'],
-  ['cost', 'Cost'],
-  ['system', 'System'],
+const VIEWS: Array<TabDef<View>> = [
+  { id: 'atlas', label: 'Atlas', icon: TAB_ICONS.atlas },
+  { id: 'connections', label: 'Connections', icon: TAB_ICONS.connections },
+  { id: 'cost', label: 'Cost', icon: TAB_ICONS.cost },
+  { id: 'system', label: 'System', icon: TAB_ICONS.system },
 ];
 const PHASE_LABEL = { idle: 'Standing by', listening: 'Listening', thinking: 'Thinking', speaking: 'Speaking' } as const;
 
@@ -75,11 +77,20 @@ export default function App() {
   const [liveSecs, setLiveSecs] = useState(0);
   const [now, setNow] = useState(Date.now());
   const [view, setView] = useState<View>('atlas');
+  // Which way the open view slides in: from the right when he moves along the tabs, from the left when he moves back.
+  const [slide, setSlide] = useState<'' | 'fwd' | 'back'>('');
+  const openView = useCallback((next: View) => {
+    setView((current) => {
+      if (next !== current) setSlide(VIEWS.findIndex((tab) => tab.id === next) > VIEWS.findIndex((tab) => tab.id === current) ? 'fwd' : 'back');
+      return next;
+    });
+  }, []);
   const [chatOpen, setChatOpen] = useState(false);
   const [chat, setChat] = useState<ChatLine[]>([]);
   const [chatWaiting, setChatWaiting] = useState(false);
   const chatId = useRef(0);
-  const [cards, setCards] = useState<Card[]>([]);
+  // Graphics he asked to keep come back with the page; the demo starts empty.
+  const [cards, setCards] = useState<Card[]>(() => (DEMO ? [] : loadKept()));
   const [connections, setConnections] = useState<Connection[]>(loadConnections);
   const [status, setStatus] = useState<Status | null>(null);
   const [spotify, setSpotify] = useState<boolean | null>(null);
@@ -93,7 +104,9 @@ export default function App() {
   const ears = useRef<Ears | null>(null);
   const micNode = useRef<AnalyserNode | null>(null);
   const logId = useRef(0);
-  const cardId = useRef(0);
+  const cardId = useRef(cards.length);
+  const cardsRef = useRef(cards);
+  cardsRef.current = cards;
   const connectionsRef = useRef(connections);
   connectionsRef.current = connections;
   const logBox = useRef<HTMLOListElement>(null);
@@ -119,7 +132,7 @@ export default function App() {
   const convo = useMemo(
     () =>
       createConversation({
-        streamReply: DEMO ? demoReply : (messages, onDelta, signal) => streamReply(messages, onDelta, signal, connectionsRef.current),
+        streamReply: DEMO ? demoReply : (messages, onDelta, signal) => streamReply(messages, onDelta, signal, connectionsRef.current, describeKept(cardsRef.current)),
         fetchAudio: DEMO
           ? demoAudio
           : async (text, signal) => {
@@ -269,6 +282,14 @@ export default function App() {
     [addLog, convo],
   );
 
+  const keepCard = useCallback((card: Card, keep: boolean) => {
+    setCards((all) => placeCard(all, { type: 'keep', title: card.visual.title, on: keep }, card.id));
+  }, []);
+  const changeCard = useCallback((card: Card, visual: Card['visual']) => {
+    setCards((all) => all.map((one) => (one.id === card.id ? { ...one, visual } : one)));
+  }, []);
+  const keepFull = cards.filter((card) => card.kept).length >= MAX_KEPT;
+
   const sendTyped = useCallback(
     (text: string) => {
       const said = text.trim();
@@ -397,6 +418,9 @@ export default function App() {
   }, [fail]);
 
   useEffect(() => saveConnections(connections), [connections]);
+  useEffect(() => {
+    if (!DEMO) saveKept(cards);
+  }, [cards]);
   useEffect(() => save('atlas.provider', provider), [provider]);
   useEffect(() => save('atlas.voice', voiceId), [voiceId]);
   useEffect(() => save('atlas.fishVoice', fishVoice), [fishVoice]);
@@ -438,16 +462,10 @@ export default function App() {
           </div>
         </div>
         <div className="top-right">
-          <nav className="tabs" aria-label="Views">
-            {VIEWS.map(([id, label]) => (
-              <button key={id} type="button" className={view === id ? 'on' : ''} aria-pressed={view === id} onClick={() => setView(id)}>
-                {label}
-              </button>
-            ))}
-          </nav>
+          <Tabs tabs={VIEWS} value={view} onChange={openView} />
           <p className="clock">
-            {cards.length > 0 && (
-              <button type="button" onClick={() => setCards([])}>
+            {cards.some((card) => !card.kept) && (
+              <button type="button" onClick={() => setCards((all) => all.filter((card) => card.kept))}>
                 Clear screen
               </button>
             )}
@@ -470,15 +488,27 @@ export default function App() {
         <Board
           cards={cards.filter((card) => card.side === 'left')}
           onAct={act}
+          onKeep={keepCard}
+          onChange={changeCard}
+          keepFull={keepFull}
           lead={<Music active={unlocked && !DEMO && spotify === true} refreshKey={musicTick} onError={fail} />}
         />
 
         <Core phase={phase} signals={signals} onToggle={toggle} partial={partial} caption={caption} />
 
         {view === 'atlas' ? (
-          <Board cards={cards.filter((card) => card.side === 'right')} hint="Graphics land here as you talk." onAct={act} />
+          <Board
+            key="atlas"
+            className={slide && `view-in ${slide}`}
+            cards={cards.filter((card) => card.side === 'right')}
+            hint="Graphics land here as you talk."
+            onAct={act}
+            onKeep={keepCard}
+            onChange={changeCard}
+            keepFull={keepFull}
+          />
         ) : (
-          <div className="col side">
+          <div className={`col side ${slide && `view-in ${slide}`}`} key={view}>
             {view === 'connections' && (
               <Connections
                 demo={DEMO}

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { ATLAS_SYSTEM_PROMPT } from './prompt.js';
+import { ATLAS_SYSTEM_PROMPT, buildSystemPrompt, cleanScreen, todayLine } from './prompt.js';
 
 // The page looks for this exact tag in the reply stream (src/loop/splitter.ts).
 test('tells the brain how to put a graphic on the screen', () => {
@@ -9,4 +9,30 @@ test('tells the brain how to put a graphic on the screen', () => {
 
 test('keeps the conversation in English', () => {
   expect(ATLAS_SYSTEM_PROMPT).toContain('English only');
+});
+
+test('knows the picture, tracker and keep shapes', () => {
+  for (const shape of ['"type":"images"', '"type":"tracker"', '"type":"keep"', '"type":"release"']) {
+    expect(ATLAS_SYSTEM_PROMPT).toContain(shape);
+  }
+});
+
+test('says what day and time it is where he is', () => {
+  const at = new Date('2026-12-15T19:47:00Z');
+  expect(todayLine(at, 'America/New_York')).toBe('Right now it is Tuesday, December 15, 2026, 2:47 PM where he is (America/New_York).');
+  expect(todayLine(at, 'Asia/Tokyo')).toContain('Wednesday, December 16, 2026');
+  // A zone that does not exist falls back to his home zone.
+  expect(todayLine(at, 'Mars/Olympus')).toContain('(America/New_York)');
+  expect(todayLine(at, undefined)).toContain('(America/New_York)');
+});
+
+test('a screen description is clipped, stripped of control characters and labelled as information', () => {
+  expect(cleanScreen('tracker "Lifting"\u0007: 3 days\n\nlist "Packing"')).toBe('tracker "Lifting": 3 days\nlist "Packing"');
+  expect(cleanScreen('x'.repeat(5000))).toHaveLength(1500);
+  expect(cleanScreen(42)).toBe('');
+  const prompt = buildSystemPrompt([], 'quick', '', {}, { screen: 'tracker "Lifting": 3 days', today: 'Right now it is Tuesday.' });
+  expect(prompt).toContain('Right now it is Tuesday.');
+  expect(prompt).toContain('Kept on his screen');
+  expect(prompt).toContain('tracker "Lifting": 3 days');
+  expect(buildSystemPrompt()).not.toContain('Kept on his screen');
 });

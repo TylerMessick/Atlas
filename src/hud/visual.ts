@@ -1,3 +1,5 @@
+import { dayFrom } from './tracker';
+
 export interface Question {
   question: string;
   options: string[];
@@ -8,7 +10,7 @@ export interface Question {
 /** One graphic on the dashboard, as the brain describes it. */
 export type Visual =
   | { type: 'timeline'; title: string; steps: Array<{ time?: string; label: string }> }
-  | { type: 'list'; title: string; items: string[] }
+  | { type: 'list'; title: string; items: string[]; ticked?: number[] }
   | { type: 'compare'; title: string; columns: string[]; rows: Array<{ label: string; values: string[] }> }
   | { type: 'stats'; title: string; stats: Array<{ value: string; label: string }> }
   | { type: 'bars'; title: string; unit?: string; bars: Array<{ label: string; value: number }> }
@@ -19,15 +21,28 @@ export type Visual =
   | { type: 'progress'; title: string; value: number; target: number; unit?: string }
   | { type: 'timer'; title: string; minutes: number }
   | { type: 'proscons'; title: string; pros: string[]; cons: string[] }
+  /** Pictures to look up by name; the board fetches each one. */
+  | { type: 'images'; title: string; items: Array<{ q: string; label?: string }> }
+  /** A calendar of the days he did something. `undo` only travels with a request to take days off. */
+  | { type: 'tracker'; title: string; done: string[]; undo?: string[] }
+  /** Not a graphic: keep the one with this title on the board, or let it go. */
+  | { type: 'keep'; title: string; on: boolean }
   | { type: 'clear' };
 
-export type Drawn = Exclude<Visual, { type: 'clear' }>;
+export type Drawn = Exclude<Visual, { type: 'clear' } | { type: 'keep' }>;
+/** What the brain sent: a graphic or a request, and whether it asked for the graphic to stay. */
+export type Parsed = Visual & { keep?: true };
 
 export interface Card {
   id: number;
   side: 'left' | 'right';
   visual: Drawn;
+  /** He asked for this one to stay: it survives a clear, newer graphics and a reload. */
+  kept?: boolean;
 }
+
+/** How many graphics can be kept at once, so the board always has room for what the conversation brings. */
+export const MAX_KEPT = 4;
 
 const DEFAULT_TITLE: Record<Drawn['type'], string> = {
   timeline: 'Timeline',
@@ -42,6 +57,8 @@ const DEFAULT_TITLE: Record<Drawn['type'], string> = {
   progress: 'Progress',
   timer: 'Timer',
   proscons: 'For and against',
+  images: 'Pictures',
+  tracker: 'Tracker',
 };
 
 /** Text or a number becomes clipped text; anything else, or nothing, becomes ''. */
@@ -74,7 +91,26 @@ const amount = (value: unknown): value is number => typeof value === 'number' &&
  * Turns the brain's JSON into a graphic the board can draw, or null. The brain
  * is not trusted to get the shape right: everything is checked, clipped and capped.
  */
-export function parseVisual(raw: string): Visual | null {
+export function parseVisual(raw: string, today: Date = new Date()): Parsed | null {
+  const visual = read(raw, today);
+  if (!visual || visual.type === 'clear' || visual.type === 'keep') return visual;
+  let asked: unknown;
+  try {
+    asked = record(JSON.parse(raw.replace(/^\s*```(?:json)?/i, '').replace(/```\s*$/, ''))).keep;
+  } catch {
+    asked = false;
+  }
+  return asked === true ? { ...visual, keep: true } : visual;
+}
+
+function days(value: unknown, today: Date): string[] {
+  const found = array(value)
+    .map((day) => dayFrom(day, today))
+    .filter((day): day is string => day !== null);
+  return [...new Set(found)].sort();
+}
+
+function read(raw: string, today: Date): Visual | null {
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw.replace(/^\s*```(?:json)?/i, '').replace(/```\s*$/, ''));
@@ -84,6 +120,10 @@ export function parseVisual(raw: string): Visual | null {
   const v = record(parsed);
   const type = v.type;
   if (type === 'clear') return { type: 'clear' };
+  if (type === 'keep' || type === 'release') {
+    const named = text(v.title, 60);
+    return named ? { type: 'keep', title: named, on: type === 'keep' } : null;
+  }
   if (typeof type !== 'string' || !(type in DEFAULT_TITLE)) return null;
   const title = text(v.title, 60) || DEFAULT_TITLE[type as Drawn['type']];
 
@@ -105,7 +145,10 @@ export function parseVisual(raw: string): Visual | null {
         .map((item) => text(item, 90))
         .filter(Boolean)
         .slice(0, 8);
-      return items.length ? { type, title, items } : null;
+      if (!items.length) return null;
+      // Which entries he has ticked; only the page writes this, when it saves a kept list.
+      const ticked = [...new Set(array(v.ticked).filter((i): i is number => typeof i === 'number' && Number.isInteger(i) && i >= 0 && i < items.length))].sort((a, b) => a - b);
+      return ticked.length ? { type, title, items, ticked } : { type, title, items };
     }
     case 'compare': {
       const columns = array(v.columns)
@@ -189,21 +232,82 @@ export function parseVisual(raw: string): Visual | null {
       const cons = side(v.cons);
       return pros.length && cons.length ? { type, title, pros, cons } : null;
     }
+    case 'images': {
+      // One picture may be given on its own as "q"; an entry may be just the name to look up.
+      const items = (Array.isArray(v.items) ? v.items : [v])
+        .map((item) => {
+          const entry = record(typeof item === 'object' ? item : { q: item });
+          const q = text(entry.q, 80);
+          const label = text(entry.label, 40);
+          return q ? (label ? { q, label } : { q }) : null;
+        })
+        .filter((item): item is { q: string; label?: string } => item !== null)
+        .slice(0, 4);
+      return items.length ? { type, title, items } : null;
+    }
+    case 'tracker': {
+      const done = days(v.done, today);
+      const undo = days(v.undo, today);
+      return undo.length ? { type, title, done, undo } : { type, title, done };
+    }
     default:
       return null;
   }
 }
 
+const sameTitle = (card: Card, title: string) => card.visual.title.toLowerCase() === title.toLowerCase();
+
 /**
- * The board after one more graphic. A title already on the board is replaced
- * where it stands; otherwise the graphic goes to the emptier side and the
- * oldest one leaves once there are more than `max`.
+ * The board after one more graphic or request. A title already on the board is
+ * replaced where it stands; otherwise the graphic goes to the emptier side.
+ * Kept graphics never leave on their own: a clear and the arrival of newer
+ * ones only move the passing graphics, oldest first, and there is always room
+ * for two of those however many are kept.
  */
-export function placeCard(cards: Card[], visual: Visual, id: number, max = 4): Card[] {
-  if (visual.type === 'clear') return [];
-  const same = cards.findIndex((card) => card.visual.title.toLowerCase() === visual.title.toLowerCase());
-  if (same !== -1) return cards.map((card, i) => (i === same ? { id, side: card.side, visual } : card));
-  const kept = cards.length >= max ? cards.slice(cards.length - max + 1) : cards;
-  const left = kept.filter((card) => card.side === 'left').length;
-  return [...kept, { id, side: left <= kept.length - left ? 'left' : 'right', visual }];
+export function placeCard(cards: Card[], visual: Parsed, id: number, max = 4): Card[] {
+  if (visual.type === 'clear') return cards.filter((card) => card.kept);
+  const keptNow = cards.filter((card) => card.kept).length;
+
+  if (visual.type === 'keep') {
+    return cards.map((card) => {
+      if (!sameTitle(card, visual.title)) return card;
+      if (!visual.on) return { id: card.id, side: card.side, visual: card.visual };
+      return card.kept || keptNow >= MAX_KEPT ? card : { ...card, kept: true };
+    });
+  }
+
+  const { keep, ...rest } = visual;
+  const drawn = rest as Drawn;
+  const wantsKept = keep === true || drawn.type === 'tracker';
+
+  const same = cards.findIndex((card) => sameTitle(card, drawn.title));
+  if (same !== -1) {
+    return cards.map((card, i) => {
+      if (i !== same) return card;
+      const kept = card.kept || (wantsKept && keptNow < MAX_KEPT);
+      if (drawn.type === 'tracker' && card.visual.type === 'tracker') {
+        // Marking a day adds to the calendar that is already there, which keeps its place and its title.
+        const off = new Set(drawn.undo ?? []);
+        const done = [...new Set([...card.visual.done, ...drawn.done])].filter((day) => !off.has(day)).sort();
+        return { ...card, ...(kept ? { kept } : {}), visual: { type: 'tracker', title: card.visual.title, done } };
+      }
+      return { id, side: card.side, ...(kept ? { kept } : {}), visual: stored(drawn) };
+    });
+  }
+
+  const kept = wantsKept && keptNow < MAX_KEPT;
+  const keptAfter = keptNow + (kept ? 1 : 0);
+  const passingRoom = Math.max(max, keptAfter + 2) - keptAfter - (kept ? 0 : 1);
+  const passing = cards.filter((card) => !card.kept);
+  const leaving = new Set(passing.slice(0, Math.max(0, passing.length - passingRoom)));
+  const staying = cards.filter((card) => !leaving.has(card));
+  const left = staying.filter((card) => card.side === 'left').length;
+  return [...staying, { id, side: left <= staying.length - left ? 'left' : 'right', ...(kept ? { kept } : {}), visual: stored(drawn) }];
+}
+
+/** A graphic as the board holds it: a tracker never carries its "take these days off" list. */
+function stored(drawn: Drawn): Drawn {
+  if (drawn.type !== 'tracker') return drawn;
+  const off = new Set(drawn.undo ?? []);
+  return { type: 'tracker', title: drawn.title, done: drawn.done.filter((day) => !off.has(day)) };
 }

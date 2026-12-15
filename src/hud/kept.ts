@@ -1,0 +1,67 @@
+import { doneIn, isoDay, streak } from './tracker';
+import { MAX_KEPT, parseVisual, type Card, type Drawn } from './visual';
+
+const KEY = 'atlas.kept';
+
+interface Packed {
+  side: Card['side'];
+  visual: Drawn;
+}
+
+/** The kept graphics in the shape they are saved in. */
+export function packKept(cards: Card[]): Packed[] {
+  return cards.filter((card) => card.kept).map((card) => ({ side: card.side, visual: card.visual }));
+}
+
+/**
+ * Saved graphics back onto the board. Whatever was saved goes through the same
+ * checks as a graphic from the brain, so damaged or edited storage is dropped, never drawn.
+ */
+export function unpackKept(raw: unknown, today: Date = new Date()): Card[] {
+  if (!Array.isArray(raw)) return [];
+  const cards: Card[] = [];
+  for (const item of raw) {
+    if (cards.length >= MAX_KEPT) break;
+    const entry = item !== null && typeof item === 'object' ? (item as Record<string, unknown>) : null;
+    if (!entry) continue;
+    let visual: ReturnType<typeof parseVisual> = null;
+    try {
+      visual = parseVisual(JSON.stringify(entry.visual), today);
+    } catch {
+      visual = null;
+    }
+    if (!visual || visual.type === 'clear' || visual.type === 'keep') continue;
+    const { keep: _keep, ...drawn } = visual;
+    cards.push({ id: cards.length + 1, side: entry.side === 'left' ? 'left' : 'right', kept: true, visual: drawn as Drawn });
+  }
+  return cards;
+}
+
+export function loadKept(today: Date = new Date()): Card[] {
+  try {
+    return unpackKept(JSON.parse(localStorage.getItem(KEY) ?? '[]'), today);
+  } catch {
+    return [];
+  }
+}
+
+export function saveKept(cards: Card[]): void {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(packKept(cards)));
+  } catch {
+    // Storage refused: kept graphics last for this page load only.
+  }
+}
+
+/** What is kept on his screen, a line each, so the brain can name a graphic exactly and knows where a tracker stands. */
+export function describeKept(cards: Card[], today: Date = new Date()): string {
+  return cards
+    .filter((card) => card.kept)
+    .map(({ visual }) => {
+      if (visual.type !== 'tracker') return `${visual.type} "${visual.title}"`;
+      const month = doneIn(visual.done, today.getFullYear(), today.getMonth());
+      const marked = visual.done.includes(isoDay(today)) ? 'today is marked' : 'today is not marked yet';
+      return `tracker "${visual.title}": ${streak(visual.done, today)} days in a row, ${month} marked this month, ${marked}`;
+    })
+    .join('\n');
+}

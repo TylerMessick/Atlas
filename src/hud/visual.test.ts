@@ -172,3 +172,89 @@ test('clear empties the board', () => {
   const cards = placeCard(placeCard([], list('One'), 1), { type: 'clear' }, 2);
   expect(cards).toEqual([]);
 });
+
+const dec15 = new Date(2026, 11, 15, 12);
+
+test('reads pictures to look up, given as entries or as plain names', () => {
+  expect(parseVisual('{"type":"images","title":"Fighters","items":[{"q":"Lockheed Martin F-35 Lightning II","label":"F-35"},"F-22 Raptor",{"label":"no query"},7]}')).toEqual({
+    type: 'images',
+    title: 'Fighters',
+    items: [{ q: 'Lockheed Martin F-35 Lightning II', label: 'F-35' }, { q: 'F-22 Raptor' }, { q: '7' }],
+  });
+  expect(parseVisual('{"type":"images","title":"Eiffel Tower","q":"Eiffel Tower"}')).toEqual({ type: 'images', title: 'Eiffel Tower', items: [{ q: 'Eiffel Tower' }] });
+  expect(parseVisual('{"type":"images","title":"Nothing","items":[]}')).toBeNull();
+  const many = parseVisual(JSON.stringify({ type: 'images', title: 'Many', items: ['a', 'b', 'c', 'd', 'e', 'f'] }));
+  expect(many && many.type === 'images' && many.items).toHaveLength(4);
+});
+
+test('reads a tracker, turning today and yesterday into dates and dropping days that cannot be', () => {
+  expect(parseVisual('{"type":"tracker","title":"Lifting","done":["today","2026-12-01","yesterday","2026-12-01","2026-13-40","2027-01-01"]}', dec15)).toEqual({
+    type: 'tracker',
+    title: 'Lifting',
+    done: ['2026-12-01', '2026-12-14', '2026-12-15'],
+  });
+  expect(parseVisual('{"type":"tracker","title":"New"}', dec15)).toEqual({ type: 'tracker', title: 'New', done: [] });
+  expect(parseVisual('{"type":"tracker","title":"Lifting","undo":["today"]}', dec15)).toEqual({ type: 'tracker', title: 'Lifting', done: [], undo: ['2026-12-15'] });
+});
+
+test('reads a request to keep a graphic or let it go', () => {
+  expect(parseVisual('{"type":"keep","title":"Tonight"}')).toEqual({ type: 'keep', title: 'Tonight', on: true });
+  expect(parseVisual('{"type":"release","title":"Tonight"}')).toEqual({ type: 'keep', title: 'Tonight', on: false });
+  expect(parseVisual('{"type":"keep"}')).toBeNull();
+  expect(parseVisual('{"type":"list","title":"Due","items":["Essay"],"keep":true}')).toEqual({ type: 'list', title: 'Due', items: ['Essay'], keep: true });
+  expect(parseVisual('{"type":"list","title":"Due","items":["Essay"],"keep":"yes"}')).toEqual({ type: 'list', title: 'Due', items: ['Essay'] });
+});
+
+const loose = (id: number, title: string, side: Card['side'] = 'left'): Card => ({ id, side, visual: { type: 'note', title, body: 'x' } });
+const keptCard = (id: number, title: string, side: Card['side'] = 'left'): Card => ({ ...loose(id, title, side), kept: true });
+const note = (title: string): Visual => ({ type: 'note', title, body: 'x' });
+
+test('a kept graphic survives a clear and is never pushed off by new ones', () => {
+  const board = [keptCard(1, 'Kept', 'left'), loose(2, 'B', 'right'), loose(3, 'C', 'left'), loose(4, 'D', 'right')];
+  expect(placeCard(board, { type: 'clear' }, 9).map((c) => c.visual.title)).toEqual(['Kept']);
+  expect(placeCard(board, note('E'), 9).map((c) => c.visual.title)).toEqual(['Kept', 'C', 'D', 'E']);
+});
+
+test('keep and release switch a graphic by its title, whatever the capitals', () => {
+  const board = [loose(1, 'Tonight'), loose(2, 'Other', 'right')];
+  const after = placeCard(board, { type: 'keep', title: 'tonight', on: true }, 9);
+  expect(after.map((c) => Boolean(c.kept))).toEqual([true, false]);
+  expect(after[0].id).toBe(1);
+  expect(placeCard(after, { type: 'keep', title: 'Tonight', on: false }, 10).some((c) => c.kept)).toBe(false);
+  expect(placeCard(board, { type: 'keep', title: 'Missing', on: true }, 9)).toEqual(board);
+});
+
+test('a graphic that asks to be kept arrives kept, and stays kept when it is updated', () => {
+  const first = placeCard([], { type: 'list', title: 'Due', items: ['Essay'], keep: true }, 1);
+  expect(first).toEqual([{ id: 1, side: 'left', kept: true, visual: { type: 'list', title: 'Due', items: ['Essay'] } }]);
+  const updated = placeCard(first, { type: 'list', title: 'Due', items: ['Essay', 'Reading'] }, 2);
+  expect(updated[0]).toMatchObject({ kept: true, visual: { items: ['Essay', 'Reading'] } });
+});
+
+test('a tracker is always kept, and marking a day adds to what is there', () => {
+  const start = placeCard([], { type: 'tracker', title: 'Lifting', done: ['2026-12-13'] }, 1);
+  expect(start[0]).toMatchObject({ id: 1, kept: true });
+  const marked = placeCard(start, { type: 'tracker', title: 'lifting', done: ['2026-12-15', '2026-12-14'] }, 2);
+  expect(marked).toEqual([{ id: 1, side: 'left', kept: true, visual: { type: 'tracker', title: 'Lifting', done: ['2026-12-13', '2026-12-14', '2026-12-15'] } }]);
+  const undone = placeCard(marked, { type: 'tracker', title: 'Lifting', done: [], undo: ['2026-12-13'] }, 3);
+  expect(undone[0].visual).toEqual({ type: 'tracker', title: 'Lifting', done: ['2026-12-14', '2026-12-15'] });
+});
+
+test('at most four graphics are kept, and there is always room for two passing ones', () => {
+  const four = [keptCard(1, 'A', 'left'), keptCard(2, 'B', 'right'), keptCard(3, 'C', 'left'), keptCard(4, 'D', 'right')];
+  const fifth = placeCard(four, { type: 'list', title: 'E', items: ['x'], keep: true }, 5);
+  expect(fifth.map((c) => Boolean(c.kept))).toEqual([true, true, true, true, false]);
+  expect(placeCard([...four, loose(5, 'E')], { type: 'keep', title: 'E', on: true }, 9).at(-1)?.kept).toBeFalsy();
+  const crowded = placeCard(placeCard(fifth, note('F'), 6), note('G'), 7);
+  expect(crowded.map((c) => c.visual.title)).toEqual(['A', 'B', 'C', 'D', 'F', 'G']);
+});
+
+test('a list remembers which entries are ticked, so a kept list comes back as he left it', () => {
+  expect(parseVisual('{"type":"list","title":"Pack","items":["Boots","Gloves","Map"],"ticked":[2,0,2,9,-1,"1",1.5]}')).toEqual({
+    type: 'list',
+    title: 'Pack',
+    items: ['Boots', 'Gloves', 'Map'],
+    ticked: [0, 2],
+  });
+  expect(parseVisual('{"type":"list","title":"Pack","items":["Boots"],"ticked":[]}')).toEqual({ type: 'list', title: 'Pack', items: ['Boots'] });
+});

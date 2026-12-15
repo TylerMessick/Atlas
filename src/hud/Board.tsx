@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { apiFetch } from '../api';
 import { Panel } from './charts';
+import { doneIn, isoDay, monthGrid, streak } from './tracker';
 import type { Card, Drawn } from './visual';
 
 /** Tells Atlas about something he did on a card, in words it can answer. */
@@ -7,16 +9,49 @@ type Act = (text: string) => void;
 
 const after = (i: number, base = 0.12): CSSProperties => ({ animationDelay: `${base + i * 0.08}s` });
 
+interface BoardProps {
+  cards: Card[];
+  slots?: number;
+  hint?: string;
+  onAct?: Act;
+  lead?: ReactNode;
+  /** He tapped Keep or Kept on a graphic. */
+  onKeep?(card: Card, keep: boolean): void;
+  /** A graphic changed under his fingers: a day marked, an entry ticked. */
+  onChange?(card: Card, visual: Drawn): void;
+  /** No more graphics can be kept, so Keep is switched off on the rest. */
+  keepFull?: boolean;
+  className?: string;
+}
+
 /** One side of the dashboard: the graphics that have arrived there, then empty slots waiting for the next. */
-export function Board({ cards, slots = 2, hint, onAct, lead }: { cards: Card[]; slots?: number; hint?: string; onAct?: Act; lead?: ReactNode }) {
+export function Board({ cards, slots = 2, hint, onAct, lead, onKeep, onChange, keepFull, className = '' }: BoardProps) {
   const empty = Math.max(0, slots - cards.length);
   return (
-    <div className="col board">
+    <div className={`col board${cards.length > slots ? ' crowded' : ''} ${className}`}>
       {lead}
       {cards.map((card) => (
-        <Panel key={card.id} title={card.visual.title} className="card">
+        <Panel
+          key={card.id}
+          title={card.visual.title}
+          className={`card${card.kept ? ' kept' : ''}`}
+          action={
+            onKeep && (
+              <button
+                type="button"
+                className="keep"
+                aria-pressed={Boolean(card.kept)}
+                disabled={!card.kept && keepFull}
+                title={card.kept ? 'Stop keeping this on screen' : keepFull ? 'Four are kept already' : 'Keep this on screen'}
+                onClick={() => onKeep(card, !card.kept)}
+              >
+                {card.kept ? 'Kept' : 'Keep'}
+              </button>
+            )
+          }
+        >
           <span className="card-scan" aria-hidden="true" />
-          <Graphic visual={card.visual} onAct={onAct} />
+          <Graphic visual={card.visual} onAct={onAct} onChange={(visual) => onChange?.(card, visual)} />
         </Panel>
       ))}
       {Array.from({ length: empty }, (_, i) => (
@@ -28,7 +63,7 @@ export function Board({ cards, slots = 2, hint, onAct, lead }: { cards: Card[]; 
   );
 }
 
-function Graphic({ visual, onAct }: { visual: Drawn; onAct?: Act }) {
+function Graphic({ visual, onAct, onChange }: { visual: Drawn; onAct?: Act; onChange?(visual: Drawn): void }) {
   switch (visual.type) {
     case 'timeline':
       return (
@@ -42,7 +77,11 @@ function Graphic({ visual, onAct }: { visual: Drawn; onAct?: Act }) {
         </ol>
       );
     case 'list':
-      return <Checklist items={visual.items} />;
+      return <Checklist visual={visual} onChange={onChange} />;
+    case 'images':
+      return <Pictures visual={visual} />;
+    case 'tracker':
+      return <Tracker visual={visual} onAct={onAct} onChange={onChange} />;
     case 'compare':
       return (
         <table className="g-compare">
@@ -148,15 +187,16 @@ function Graphic({ visual, onAct }: { visual: Drawn; onAct?: Act }) {
   }
 }
 
-/** A list he can tick off by tapping. Ticks live on the card only. */
-function Checklist({ items }: { items: string[] }) {
-  const [done, setDone] = useState<ReadonlySet<number>>(new Set());
-  const toggle = (i: number) =>
-    setDone((current) => {
-      const next = new Set(current);
-      if (!next.delete(i)) next.add(i);
-      return next;
-    });
+/** A list he can tick off by tapping. The ticks travel with the list, so a kept list comes back as he left it. */
+function Checklist({ visual, onChange }: { visual: Extract<Drawn, { type: 'list' }>; onChange?(visual: Drawn): void }) {
+  const { items } = visual;
+  const done = new Set(visual.ticked ?? []);
+  const toggle = (i: number) => {
+    const next = new Set(done);
+    if (!next.delete(i)) next.add(i);
+    const ticked = [...next].sort((a, b) => a - b);
+    onChange?.(ticked.length ? { type: 'list', title: visual.title, items, ticked } : { type: 'list', title: visual.title, items });
+  };
   return (
     <ul className="g-list">
       {items.map((item, i) => (
@@ -361,6 +401,156 @@ function Timer({ visual, onAct }: { visual: Extract<Drawn, { type: 'timer' }>; o
           Reset
         </button>
       </div>
+    </div>
+  );
+}
+
+interface Found {
+  url: string;
+  title: string;
+  page: string;
+}
+
+// One lookup per name for as long as the page is open, however often the card is redrawn.
+const lookups = new Map<string, Promise<Found | null>>();
+
+function lookUp(q: string): Promise<Found | null> {
+  const key = q.toLowerCase();
+  let asked = lookups.get(key);
+  if (!asked) {
+    asked = apiFetch(`/api/image?q=${encodeURIComponent(q)}`)
+      .then((response) => response.json() as Promise<Found>)
+      .then((found) => (typeof found?.url === 'string' && found.url.startsWith('https://') ? found : null))
+      .catch(() => null);
+    lookups.set(key, asked);
+    // A lookup that found nothing may have been a passing failure: let the next card try again.
+    void asked.then((found) => {
+      if (!found) lookups.delete(key);
+    });
+  }
+  return asked;
+}
+
+/** One to four pictures, each looked up by name. A picture links to the page it came from. */
+function Pictures({ visual }: { visual: Extract<Drawn, { type: 'images' }> }) {
+  return (
+    <div className={`g-images n${visual.items.length}`}>
+      {visual.items.map((item, i) => (
+        <Picture key={`${item.q}-${i}`} q={item.q} label={item.label} delay={i} />
+      ))}
+      <p className="source">Pictures from Wikipedia</p>
+    </div>
+  );
+}
+
+function Picture({ q, label, delay }: { q: string; label?: string; delay: number }) {
+  // undefined while looking, null when there is no picture.
+  const [found, setFound] = useState<Found | null | undefined>(undefined);
+  useEffect(() => {
+    let live = true;
+    setFound(undefined);
+    void lookUp(q).then((answer) => {
+      if (live) setFound(answer);
+    });
+    return () => {
+      live = false;
+    };
+  }, [q]);
+
+  const name = label ?? found?.title ?? q;
+  if (!found) {
+    return (
+      <figure className={found === null ? 'none' : 'looking'} style={after(delay)}>
+        <span>{found === null ? 'No picture found' : ''}</span>
+        <figcaption>{name}</figcaption>
+      </figure>
+    );
+  }
+  const picture = <img src={found.url} alt={name} loading="lazy" referrerPolicy="no-referrer" />;
+  return (
+    <figure style={after(delay)}>
+      {found.page.startsWith('https://') ? (
+        <a href={found.page} target="_blank" rel="noreferrer noopener" title={`${found.title} on Wikipedia`}>
+          {picture}
+        </a>
+      ) : (
+        picture
+      )}
+      <figcaption>{name}</figcaption>
+    </figure>
+  );
+}
+
+const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+
+/**
+ * A month calendar of the days he did something. A tap marks or clears a day,
+ * up to today; the arrows look back through earlier months. Marking today tells Atlas.
+ */
+function Tracker({ visual, onAct, onChange }: { visual: Extract<Drawn, { type: 'tracker' }>; onAct?: Act; onChange?(visual: Drawn): void }) {
+  const [back, setBack] = useState(0);
+  const today = new Date();
+  const todayIso = isoDay(today);
+  const shown = new Date(today.getFullYear(), today.getMonth() - back, 1, 12);
+  const year = shown.getFullYear();
+  const month = shown.getMonth();
+  const monthName = shown.toLocaleDateString([], { month: 'long' });
+  const marked = new Set(visual.done);
+
+  const toggle = (iso: string) => {
+    const done = marked.has(iso) ? visual.done.filter((day) => day !== iso) : [...visual.done, iso].sort();
+    onChange?.({ type: 'tracker', title: visual.title, done });
+    if (iso === todayIso && !marked.has(iso)) {
+      onAct?.(`(screen) He marked today on the "${visual.title}" tracker: ${streak(done, today)} days in a row, ${doneIn(done, today.getFullYear(), today.getMonth())} this month.`);
+    }
+  };
+
+  return (
+    <div className="g-tracker">
+      <p className="month">
+        <button type="button" aria-label="Earlier month" disabled={back >= 24} onClick={() => setBack((b) => b + 1)}>
+          &lsaquo;
+        </button>
+        <span>
+          {monthName} {year}
+        </span>
+        <button type="button" aria-label="Later month" disabled={back === 0} onClick={() => setBack((b) => b - 1)}>
+          &rsaquo;
+        </button>
+      </p>
+      <div className="week" aria-hidden="true">
+        {WEEKDAYS.map((day, i) => (
+          <span key={i}>{day}</span>
+        ))}
+      </div>
+      <div className="days">
+        {monthGrid(year, month).map((day, i) => {
+          if (day === null) return <span key={i} />;
+          const iso = isoDay(new Date(year, month, day, 12));
+          const on = marked.has(iso);
+          return (
+            <button
+              key={i}
+              type="button"
+              className={`${on ? 'on' : ''}${iso === todayIso ? ' today' : ''}`}
+              disabled={iso > todayIso}
+              aria-pressed={on}
+              aria-label={`${monthName} ${day}${on ? ', done' : ''}`}
+              onClick={() => toggle(iso)}
+            >
+              {day}
+            </button>
+          );
+        })}
+      </div>
+      <p className="tally">
+        <span>
+          <b>{streak(visual.done, today)}</b> in a row
+        </span>
+        <span>
+          <b>{doneIn(visual.done, year, month)}</b> in {monthName}
+        </span>
+      </p>
     </div>
   );
 }

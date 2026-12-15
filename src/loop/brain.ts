@@ -9,11 +9,19 @@ export async function streamReply(
   onDelta: (text: string) => void,
   signal: AbortSignal,
   connections: Connection[] = [],
+  /** What is kept on his screen, a line each, so the brain can name those graphics exactly. */
+  screen = '',
 ): Promise<string> {
+  let zone = '';
+  try {
+    zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  } catch {
+    zone = '';
+  }
   const response = await apiFetch('/api/brain', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(connections.length ? { messages, connections } : { messages }),
+    body: JSON.stringify({ messages, ...(connections.length ? { connections } : {}), ...(zone ? { zone } : {}), ...(screen ? { screen } : {}) }),
     signal,
   });
   if (!response.body) return '';

@@ -130,24 +130,100 @@ h1 {
 }
 
 .tabs {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
-  gap: 2px 18px;
+  gap: 4px 16px;
   justify-content: flex-end;
+  padding-bottom: 3px;
 }
 
 .tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   background: none;
   border: 0;
-  border-bottom: 2px solid transparent;
-  padding: 1px 0 2px;
+  padding: 2px 1px 4px;
   font-size: 15px;
   color: var(--dim);
+  transition: color 0.25s;
 }
 
-.tabs .on {
+.tabs button svg {
+  flex: none;
+  transition:
+    transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1),
+    filter 0.35s;
+}
+
+.tabs button:hover {
+  color: var(--ink);
+}
+
+.tabs button:hover svg {
+  transform: translateY(-1px);
+}
+
+.tabs .on,
+.tabs .on:hover {
   color: var(--bright);
-  border-bottom-color: var(--blue);
+}
+
+.tabs .on svg {
+  color: var(--blue);
+  filter: drop-shadow(0 0 5px rgba(124, 196, 255, 0.8));
+  animation: tab-pop 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* The bar of light under the open tab. It glides to whichever tab he taps. */
+.tab-glide {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--blue) 18%, #e6f5ff 50%, var(--blue) 82%, transparent);
+  box-shadow: 0 0 10px rgba(124, 196, 255, 0.9);
+  pointer-events: none;
+  transition:
+    transform 0.42s cubic-bezier(0.2, 0.9, 0.2, 1),
+    width 0.42s cubic-bezier(0.2, 0.9, 0.2, 1);
+}
+
+@keyframes tab-pop {
+  0% {
+    transform: scale(0.7) rotate(-12deg);
+  }
+  60% {
+    transform: scale(1.18) rotate(4deg);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+/* The view he opened slides in from the side he moved towards. */
+.view-in {
+  animation: view-in 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.view-in.fwd {
+  --from: 34px;
+}
+
+.view-in.back {
+  --from: -34px;
+}
+
+@keyframes view-in {
+  from {
+    opacity: 0;
+    transform: translateX(var(--from, 34px));
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 .clock {
@@ -1180,6 +1256,234 @@ select {
   gap: 6px;
 }
 
+/* Keep: the small switch in a graphic's header, and the mark on one that stays. */
+.panel-head .keep {
+  padding: 1px 8px;
+  font-size: 11.5px;
+  letter-spacing: 0.16em;
+  border-color: transparent;
+  background: none;
+  color: var(--dim);
+  opacity: 0.75;
+}
+
+.panel-head .keep:hover:not(:disabled),
+.panel-head .keep:focus-visible {
+  opacity: 1;
+  border-color: var(--line);
+  color: var(--bright);
+}
+
+.panel-head .keep[aria-pressed='true'] {
+  opacity: 1;
+  color: var(--bright);
+  border-color: var(--blue);
+  box-shadow: 0 0 8px rgba(120, 200, 255, 0.45);
+}
+
+.panel-head .keep:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+/* More graphics than the two a side was drawn for: let the side scroll instead of squeezing them. */
+.board.crowded {
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.board.crowded .panel.card {
+  flex: 0 0 auto;
+  max-height: none;
+}
+
+/* Pictures looked up by name. */
+.g-images {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
+.g-images.n2,
+.g-images.n3,
+.g-images.n4 {
+  grid-template-columns: 1fr 1fr;
+}
+
+.g-images figure {
+  margin: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  animation: rise 0.45s ease-out both;
+}
+
+.g-images img,
+.g-images figure > span {
+  display: block;
+  width: 100%;
+  height: 150px;
+  object-fit: cover;
+  border: 1px solid var(--line);
+  background: rgba(8, 24, 44, 0.6);
+}
+
+.g-images.n2 img,
+.g-images.n3 img,
+.g-images.n4 img,
+.g-images.n2 figure > span,
+.g-images.n3 figure > span,
+.g-images.n4 figure > span {
+  height: 96px;
+}
+
+.g-images a {
+  display: block;
+}
+
+.g-images a:hover img,
+.g-images a:focus-visible img {
+  border-color: var(--bright);
+  box-shadow: 0 0 14px rgba(120, 200, 255, 0.4);
+}
+
+.g-images figure > span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12.5px;
+  letter-spacing: 0.08em;
+  color: var(--dim);
+}
+
+.g-images .looking > span {
+  background: linear-gradient(100deg, rgba(8, 24, 44, 0.6) 30%, rgba(64, 136, 214, 0.28) 50%, rgba(8, 24, 44, 0.6) 70%);
+  background-size: 220% 100%;
+  animation: looking 1.2s linear infinite;
+}
+
+@keyframes looking {
+  from {
+    background-position: 120% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+.g-images figcaption {
+  font-size: 13.5px;
+  color: var(--bright);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.g-images .source {
+  grid-column: 1 / -1;
+  font-size: 11.5px;
+  letter-spacing: 0.1em;
+  color: var(--dim);
+}
+
+/* The consistency tracker: a month of days he marks off. */
+.g-tracker {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.g-tracker .month {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--display);
+  font-size: 13px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--bright);
+}
+
+.g-tracker .month button {
+  padding: 0 9px;
+  font-size: 17px;
+  line-height: 1.2;
+}
+
+.g-tracker .week,
+.g-tracker .days {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+}
+
+.g-tracker .week span {
+  text-align: center;
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  color: var(--dim);
+}
+
+.g-tracker .days button {
+  all: unset;
+  box-sizing: border-box;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  color: var(--dim);
+  border: 1px solid rgba(64, 136, 214, 0.28);
+  cursor: pointer;
+  transition:
+    background 0.2s,
+    box-shadow 0.2s;
+}
+
+.g-tracker .days button:hover:not(:disabled) {
+  border-color: var(--blue);
+  color: var(--bright);
+}
+
+.g-tracker .days button.on {
+  color: #04121f;
+  font-weight: 600;
+  background: linear-gradient(160deg, #cfeaff, #4da3ff);
+  border-color: #cfeaff;
+  box-shadow: 0 0 10px rgba(120, 200, 255, 0.7);
+}
+
+.g-tracker .days button.today {
+  outline: 1px solid var(--bright);
+  outline-offset: 1px;
+}
+
+.g-tracker .days button:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.g-tracker .days button:focus-visible {
+  outline: 2px solid var(--bright);
+  outline-offset: 2px;
+}
+
+.g-tracker .tally {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  color: var(--dim);
+}
+
+.g-tracker .tally b {
+  font-family: var(--display);
+  font-size: 17px;
+  color: var(--bright);
+}
+
 /* Typing: a small tab in the bottom-left corner that opens a text chat. */
 .chat-tab,
 .chat {
@@ -1411,5 +1715,39 @@ select {
 
   .slot {
     display: none;
+  }
+
+  /* The page scrolls here, so a graphic takes the height it needs instead of half a column. */
+  .board .panel.card,
+  .board.crowded .panel.card {
+    flex: none;
+    max-height: none;
+  }
+
+  .board.crowded {
+    overflow: visible;
+  }
+}
+
+/* Phones: the tabs become one even row, each an icon over its name. */
+@media (max-width: 640px) {
+  .tabs {
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    gap: 0;
+    margin-top: 2px;
+  }
+
+  .tabs button {
+    flex-direction: column;
+    gap: 3px;
+    padding: 3px 3px 6px;
+    font-size: 11px;
+    letter-spacing: 0.06em;
+  }
+
+  .tabs button svg {
+    width: 20px;
+    height: 20px;
   }
 }
