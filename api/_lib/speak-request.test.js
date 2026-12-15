@@ -68,3 +68,8 @@ test('names the missing key when a provider is not configured', () => {
     message: 'FISH_API_KEY is not set',
   });
 });
+
+test('uses the ElevenLabs key when it is saved with an extra underscore in its name', () => {
+  const built = buildSpeakRequest({ text: 'Hi', provider: 'elevenlabs' }, { ELEVEN_LABS_API_KEY: 'k' });
+  expect(built.init.headers['xi-api-key']).toBe('k');
+});

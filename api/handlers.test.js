@@ -174,6 +174,12 @@ test('status says which keys are set without revealing them', async () => {
   expect(await res.json()).toEqual({ claude: true, elevenlabs: false, fish: false });
 });
 
+test('status counts the ElevenLabs key under either spelling', async () => {
+  configure({ ELEVEN_LABS_API_KEY: 'k' });
+  const res = await status.fetch(call('/api/status', { method: 'GET' }));
+  expect((await res.json()).elevenlabs).toBe(true);
+});
+
 test('status is locked like everything else', async () => {
   configure();
   const res = await status.fetch(call('/api/status', { method: 'GET', key: 'wrong' }));

@@ -1,5 +1,6 @@
 import { checkPasscode } from './_lib/auth.js';
 import { json, upstreamError } from './_lib/http.js';
+import { elevenLabsKey } from './_lib/keys.js';
 
 /** GET -> [{id, name}] for the voices saved in Tyler's ElevenLabs account. */
 export default {
@@ -7,7 +8,7 @@ export default {
     const denied = checkPasscode(request);
     if (denied) return denied;
     if (request.method !== 'GET') return json(405, { error: 'Use GET' });
-    const key = process.env.ELEVENLABS_API_KEY;
+    const key = elevenLabsKey();
     if (!key) return json(500, { error: 'ELEVENLABS_API_KEY is not set' });
 
     const upstream = await fetch('https://api.elevenlabs.io/v1/voices', {

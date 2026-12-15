@@ -1,3 +1,5 @@
+import { elevenLabsKey } from './keys.js';
+
 export class SpeakInputError extends Error {
   constructor(status, message) {
     super(message);
@@ -27,7 +29,7 @@ export function buildSpeakRequest(input, env = process.env) {
   }
 
   if (input.provider === 'elevenlabs') {
-    const key = env.ELEVENLABS_API_KEY;
+    const key = elevenLabsKey(env);
     if (!key) throw new SpeakInputError(500, 'ELEVENLABS_API_KEY is not set');
     return {
       url: `https://api.elevenlabs.io/v1/text-to-speech/${voiceId ?? DEFAULT_ELEVENLABS_VOICE}/stream?output_format=mp3_44100_128`,
