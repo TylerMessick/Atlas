@@ -144,6 +144,8 @@ test('brain gives the model his synced records when the store key is set', async
   const model = outbound.mock.calls.find(([url]) => String(url).includes('anthropic.com'));
   expect(JSON.parse(model[1].body).system).toContain('Bench 185 x 5');
   expect(JSON.parse(model[1].body).system).toContain('<log>');
+  expect(JSON.parse(model[1].body).system).not.toContain('You cannot see his calendar');
+  expect(JSON.parse(model[1].body).system).toContain('synced copies of his calendar');
   resetLibraryCache();
 });
 

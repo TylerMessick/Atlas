@@ -1,7 +1,8 @@
 // The store that a scheduled Claude task fills from Tyler's files (table public.atlas_library).
 // The address is not a secret; reading the table needs the secret key, which lives only in the server environment.
 const DEFAULT_URL = 'https://wubgyuxmcettzeirirlu.supabase.co';
-const MAX_LIBRARY_CHARS = 8000;
+// Room for the calendar digest and the fitness digest together.
+const MAX_LIBRARY_CHARS = 12000;
 const FRESH_FOR_MS = 60_000;
 
 let cache = { at: -Infinity, text: '' };
