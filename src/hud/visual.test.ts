@@ -279,3 +279,15 @@ test('a picture can also be a web page to take the picture from, if its address 
     items: [{ page: 'https://www.nike.com/t/pegasus-41', label: 'Pegasus 41' }, { page: 'https://shop.example/p/1' }],
   });
 });
+
+test('a tracker can name the list in his records that it fills from, and keeps that through later marks', () => {
+  expect(parseVisual('{"type":"tracker","title":"Runs","from":"Run"}', dec15)).toEqual({ type: 'tracker', title: 'Runs', done: [], from: 'run' });
+  expect(parseVisual('{"type":"tracker","title":"Runs","from":"<script>"}', dec15)).toEqual({ type: 'tracker', title: 'Runs', done: [] });
+  const linked = placeCard([], { type: 'tracker', title: 'Runs', done: [], from: 'run' }, 1);
+  expect(linked[0].visual).toEqual({ type: 'tracker', title: 'Runs', done: [], from: 'run' });
+  const marked = placeCard(linked, { type: 'tracker', title: 'Runs', done: ['2026-12-15'] }, 2);
+  expect(marked[0].visual).toEqual({ type: 'tracker', title: 'Runs', done: ['2026-12-15'], from: 'run' });
+  // An existing tracker gets linked when the brain names the list later.
+  const plain = placeCard([], { type: 'tracker', title: 'Runs', done: ['2026-12-01'] }, 1);
+  expect(placeCard(plain, { type: 'tracker', title: 'Runs', done: [], from: 'run' }, 2)[0].visual).toEqual({ type: 'tracker', title: 'Runs', done: ['2026-12-01'], from: 'run' });
+});

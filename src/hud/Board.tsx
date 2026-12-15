@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { apiFetch } from '../api';
 import { Panel } from './charts';
-import { doneIn, isoDay, monthGrid, streak } from './tracker';
+import { doneIn, isoDay, monthGrid, recordDays, streak } from './tracker';
 import type { Card, Drawn } from './visual';
 
 /** Tells Atlas about something he did on a card, in words it can answer. */
@@ -21,11 +21,15 @@ interface BoardProps {
   onChange?(card: Card, visual: Drawn): void;
   /** No more graphics can be kept, so Keep is switched off on the rest. */
   keepFull?: boolean;
+  /** The days he trained, by kind, from his synced records. Trackers fill themselves from these. */
+  days?: Record<string, string[]>;
   className?: string;
 }
 
+const NO_DAYS: Record<string, string[]> = {};
+
 /** One side of the dashboard: the graphics that have arrived there, then empty slots waiting for the next. */
-export function Board({ cards, slots = 2, hint, onAct, lead, onKeep, onChange, keepFull, className = '' }: BoardProps) {
+export function Board({ cards, slots = 2, hint, onAct, lead, onKeep, onChange, keepFull, days = NO_DAYS, className = '' }: BoardProps) {
   const empty = Math.max(0, slots - cards.length);
   return (
     <div className={`col board${cards.length > slots ? ' crowded' : ''} ${className}`}>
@@ -52,7 +56,7 @@ export function Board({ cards, slots = 2, hint, onAct, lead, onKeep, onChange, k
           }
         >
           <span className="card-scan" aria-hidden="true" />
-          <Graphic visual={card.visual} onAct={onAct} onChange={(visual) => onChange?.(card, visual)} />
+          <Graphic visual={card.visual} onAct={onAct} onChange={(visual) => onChange?.(card, visual)} days={days} />
         </Panel>
       ))}
       {Array.from({ length: empty }, (_, i) => (
@@ -64,7 +68,7 @@ export function Board({ cards, slots = 2, hint, onAct, lead, onKeep, onChange, k
   );
 }
 
-function Graphic({ visual, onAct, onChange }: { visual: Drawn; onAct?: Act; onChange?(visual: Drawn): void }) {
+function Graphic({ visual, onAct, onChange, days }: { visual: Drawn; onAct?: Act; onChange?(visual: Drawn): void; days: Record<string, string[]> }) {
   switch (visual.type) {
     case 'timeline':
       return (
@@ -82,7 +86,7 @@ function Graphic({ visual, onAct, onChange }: { visual: Drawn; onAct?: Act; onCh
     case 'images':
       return <Pictures visual={visual} />;
     case 'tracker':
-      return <Tracker visual={visual} onAct={onAct} onChange={onChange} />;
+      return <Tracker visual={visual} onAct={onAct} onChange={onChange} auto={recordDays(visual, days)} />;
     case 'compare':
       return (
         <table className="g-compare">
@@ -505,9 +509,11 @@ const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
 /**
  * A month calendar of the days he did something. A tap marks or clears a day,
- * up to today; the arrows look back through earlier months. Marking today tells Atlas.
+ * up to today; the arrows look back through earlier months. Marking today tells
+ * Atlas. Days that come from his synced records (`auto`) are marked as well and
+ * cannot be cleared here, since the record is what says they happened.
  */
-function Tracker({ visual, onAct, onChange }: { visual: Extract<Drawn, { type: 'tracker' }>; onAct?: Act; onChange?(visual: Drawn): void }) {
+function Tracker({ visual, onAct, onChange, auto }: { visual: Extract<Drawn, { type: 'tracker' }>; onAct?: Act; onChange?(visual: Drawn): void; auto: string[] }) {
   const [back, setBack] = useState(0);
   const today = new Date();
   const todayIso = isoDay(today);
@@ -515,13 +521,17 @@ function Tracker({ visual, onAct, onChange }: { visual: Extract<Drawn, { type: '
   const year = shown.getFullYear();
   const month = shown.getMonth();
   const monthName = shown.toLocaleDateString([], { month: 'long' });
-  const marked = new Set(visual.done);
+  const recorded = new Set(auto);
+  const marked = new Set([...visual.done, ...auto]);
+  const all = [...marked];
 
   const toggle = (iso: string) => {
-    const done = marked.has(iso) ? visual.done.filter((day) => day !== iso) : [...visual.done, iso].sort();
-    onChange?.({ type: 'tracker', title: visual.title, done });
+    if (recorded.has(iso)) return;
+    const done = visual.done.includes(iso) ? visual.done.filter((day) => day !== iso) : [...visual.done, iso].sort();
+    onChange?.({ ...visual, done });
     if (iso === todayIso && !marked.has(iso)) {
-      onAct?.(`(screen) He marked today on the "${visual.title}" tracker: ${streak(done, today)} days in a row, ${doneIn(done, today.getFullYear(), today.getMonth())} this month.`);
+      const now = [...all, iso];
+      onAct?.(`(screen) He marked today on the "${visual.title}" tracker: ${streak(now, today)} days in a row, ${doneIn(now, today.getFullYear(), today.getMonth())} this month.`);
     }
   };
 
@@ -552,10 +562,11 @@ function Tracker({ visual, onAct, onChange }: { visual: Extract<Drawn, { type: '
             <button
               key={i}
               type="button"
-              className={`${on ? 'on' : ''}${iso === todayIso ? ' today' : ''}`}
+              className={`${on ? 'on' : ''}${iso === todayIso ? ' today' : ''}${recorded.has(iso) ? ' recorded' : ''}`}
               disabled={iso > todayIso}
               aria-pressed={on}
-              aria-label={`${monthName} ${day}${on ? ', done' : ''}`}
+              aria-label={`${monthName} ${day}${recorded.has(iso) ? ', done, from your records' : on ? ', done' : ''}`}
+              title={recorded.has(iso) ? 'From your records' : undefined}
               onClick={() => toggle(iso)}
             >
               {day}
@@ -565,10 +576,10 @@ function Tracker({ visual, onAct, onChange }: { visual: Extract<Drawn, { type: '
       </div>
       <p className="tally">
         <span>
-          <b>{streak(visual.done, today)}</b> in a row
+          <b>{streak(all, today)}</b> in a row
         </span>
         <span>
-          <b>{doneIn(visual.done, year, month)}</b> in {monthName}
+          <b>{doneIn(all, year, month)}</b> in {monthName}
         </span>
       </p>
     </div>

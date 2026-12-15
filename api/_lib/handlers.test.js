@@ -626,3 +626,11 @@ test('a refusal from the model is noted in the server log with its status', asyn
   expect(res.status).toBe(529);
   expect(JSON.parse(lines[0]).brain).toMatchObject({ tier: 'quick', status: 529 });
 });
+
+test('the days he trained are served to the page so a tracker can fill itself from his records', async () => {
+  configure(storeEnv);
+  provider(() => Response.json([{ content: 'Run: 2026-11-14, 2026-11-17\nLifting: 2026-12-02', synced_at: '2026-12-15T20:34:00Z' }]));
+  const res = await memory.fetch(call('/api/memory?days=1', { method: 'GET' }));
+  expect(res.status).toBe(200);
+  expect(await res.json()).toEqual({ days: { run: ['2026-11-14', '2026-11-17'], lifting: ['2026-12-02'] }, syncedAt: '2026-12-15T20:34:00Z' });
+});

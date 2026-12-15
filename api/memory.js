@@ -1,12 +1,13 @@
 import { checkPasscode } from './_lib/auth.js';
 import { readBoard, writeBoard } from './_lib/board.js';
 import { json, readJson } from './_lib/http.js';
-import { libraryKey } from './_lib/library.js';
+import { libraryKey, loadDays } from './_lib/library.js';
 import { addNote, cleanNote, cleanTalk, forgetTalk, forgetTalks, listNotes, listTalks, removeNote, saveTalk } from './_lib/memory.js';
 
 /**
  * Everything Atlas keeps in his store, for the Memory view and for the page to save into.
  * It is one endpoint because the hosting plan caps how many separate functions a deployment may have.
+ *   GET ?days=1              -> {days, syncedAt}: the days he trained, by kind, for trackers to fill from
  *   GET ?board=1             -> {cards, updatedAt}: the graphics he keeps on screen
  *   PUT ?board=1 {cards}     -> replaces them
  *   GET                      -> {rules, facts, talks: {count, latest}}
@@ -19,6 +20,10 @@ export default {
     const denied = checkPasscode(request);
     if (denied) return denied;
     if (!libraryKey()) return json(500, { error: 'SUPABASE_SECRET_KEY is not set' });
+
+    if (new URL(request.url).searchParams.has('days')) {
+      return request.method === 'GET' ? json(200, await loadDays()) : json(405, { error: 'Use GET' });
+    }
 
     if (new URL(request.url).searchParams.has('board')) {
       if (request.method === 'GET') {

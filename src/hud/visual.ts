@@ -24,7 +24,7 @@ export type Visual =
   /** Pictures the board fetches: each by name (`q`, from an encyclopedia) or from a web page (`page`, that page's own picture). */
   | { type: 'images'; title: string; items: PictureItem[] }
   /** A calendar of the days he did something. `undo` only travels with a request to take days off. */
-  | { type: 'tracker'; title: string; done: string[]; undo?: string[] }
+  | { type: 'tracker'; title: string; done: string[]; undo?: string[]; from?: string }
   /** Not a graphic: keep the one with this title on the board, or let it go. */
   | { type: 'keep'; title: string; on: boolean }
   | { type: 'clear' };
@@ -265,7 +265,10 @@ function read(raw: string, today: Date): Visual | null {
     case 'tracker': {
       const done = days(v.done, today);
       const undo = days(v.undo, today);
-      return undo.length ? { type, title, done, undo } : { type, title, done };
+      // The list in his records that the calendar fills from, by name.
+      const named = text(v.from, 30).toLowerCase();
+      const from = /^[a-z0-9][a-z0-9 ]*$/.test(named) ? { from: named } : {};
+      return undo.length ? { type, title, done, undo, ...from } : { type, title, done, ...from };
     }
     default:
       return null;
@@ -306,7 +309,8 @@ export function placeCard(cards: Card[], visual: Parsed, id: number, max = 4): C
         // Marking a day adds to the calendar that is already there, which keeps its place and its title.
         const off = new Set(drawn.undo ?? []);
         const done = [...new Set([...card.visual.done, ...drawn.done])].filter((day) => !off.has(day)).sort();
-        return { ...card, ...(kept ? { kept } : {}), visual: { type: 'tracker', title: card.visual.title, done } };
+        const from = drawn.from ?? card.visual.from;
+        return { ...card, ...(kept ? { kept } : {}), visual: { type: 'tracker', title: card.visual.title, done, ...(from ? { from } : {}) } };
       }
       return { id, side: card.side, ...(kept ? { kept } : {}), visual: stored(drawn) };
     });
@@ -326,5 +330,5 @@ export function placeCard(cards: Card[], visual: Parsed, id: number, max = 4): C
 function stored(drawn: Drawn): Drawn {
   if (drawn.type !== 'tracker') return drawn;
   const off = new Set(drawn.undo ?? []);
-  return { type: 'tracker', title: drawn.title, done: drawn.done.filter((day) => !off.has(day)) };
+  return { type: 'tracker', title: drawn.title, done: drawn.done.filter((day) => !off.has(day)), ...(drawn.from ? { from: drawn.from } : {}) };
 }

@@ -38,6 +38,18 @@ export function streak(done: readonly string[], today: Date): number {
   return run;
 }
 
+/**
+ * The days in his records that a tracker draws on: the list it names, or
+ * failing that one whose name matches its title ("Runs" finds "run").
+ * `days` is the synced list of training days by kind.
+ */
+export function recordDays(tracker: { title: string; from?: string }, days: Record<string, string[]>): string[] {
+  const named = tracker.from?.trim().toLowerCase();
+  if (named && days[named]) return days[named];
+  const title = tracker.title.trim().toLowerCase();
+  return days[title] ?? days[title.replace(/s$/, '')] ?? [];
+}
+
 /** One month as calendar cells, weeks starting on Sunday: blanks first, then the day numbers. `month` is 0 for January. */
 export function monthGrid(year: number, month: number): Array<number | null> {
   const blanks = new Date(year, month, 1).getDay();

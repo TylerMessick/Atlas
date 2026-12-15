@@ -1483,6 +1483,11 @@ select {
   box-shadow: 0 0 10px rgba(120, 200, 255, 0.7);
 }
 
+/* A day that comes from his records is fixed: it is marked the same way but cannot be tapped off. */
+.g-tracker .days button.recorded {
+  cursor: default;
+}
+
 .g-tracker .days button.today {
   outline: 1px solid var(--bright);
   outline-offset: 1px;

@@ -99,6 +99,10 @@ export default function App() {
   const [spotify, setSpotify] = useState<boolean | null>(null);
   const [musicTick, setMusicTick] = useState(0);
   const [memoryTick, setMemoryTick] = useState(0);
+  // The days he trained, by kind, from his synced records; trackers fill themselves from these.
+  const [days, setDays] = useState<Record<string, string[]>>({});
+  const daysRef = useRef(days);
+  daysRef.current = days;
 
   const [player] = useState(createPlayer);
   const phaseRef = useRef(phase);
@@ -143,7 +147,7 @@ export default function App() {
   const convo = useMemo(
     () =>
       createConversation({
-        streamReply: DEMO ? demoReply : (messages, onDelta, signal) => streamReply(messages, onDelta, signal, connectionsRef.current, describeKept(cardsRef.current), since.current),
+        streamReply: DEMO ? demoReply : (messages, onDelta, signal) => streamReply(messages, onDelta, signal, connectionsRef.current, describeKept(cardsRef.current, new Date(), daysRef.current), since.current),
         fetchAudio: DEMO
           ? demoAudio
           : async (text, signal) => {
@@ -500,15 +504,35 @@ export default function App() {
       });
   }, []);
 
+  const pullDays = useCallback(() => {
+    if (DEMO) return;
+    apiFetch('/api/memory?days=1')
+      .then((response) => response.json())
+      .then((answer: { days?: unknown }) => {
+        const found: Record<string, string[]> = {};
+        const given = answer.days !== null && typeof answer.days === 'object' ? (answer.days as Record<string, unknown>) : {};
+        for (const [kind, list] of Object.entries(given)) {
+          if (Array.isArray(list)) found[kind] = list.filter((day): day is string => typeof day === 'string');
+        }
+        setDays(found);
+      })
+      .catch(() => {
+        // No store or no list yet: trackers show only the days he marks himself.
+      });
+  }, []);
+
   useEffect(() => {
     if (!unlocked || DEMO) return;
     pullBoard();
+    pullDays();
     const onShow = () => {
-      if (!document.hidden) pullBoard();
+      if (document.hidden) return;
+      pullBoard();
+      pullDays();
     };
     document.addEventListener('visibilitychange', onShow);
     return () => document.removeEventListener('visibilitychange', onShow);
-  }, [unlocked, pullBoard]);
+  }, [unlocked, pullBoard, pullDays]);
 
   useEffect(() => {
     if (DEMO) return;
@@ -600,6 +624,7 @@ export default function App() {
           onKeep={keepCard}
           onChange={changeCard}
           keepFull={keepFull}
+          days={days}
           lead={<Music active={unlocked && !DEMO && spotify === true} refreshKey={musicTick} onError={fail} />}
         />
 
@@ -615,6 +640,7 @@ export default function App() {
             onKeep={keepCard}
             onChange={changeCard}
             keepFull={keepFull}
+            days={days}
           />
         ) : (
           <div className={`col side ${slide && `view-in ${slide}`}`} key={view}>

@@ -1,5 +1,5 @@
 import { beforeEach, expect, test, vi } from 'vitest';
-import { formatLibrary, loadLibrary, resetLibraryCache } from './library.js';
+import { formatLibrary, loadDays, loadLibrary, parseDays, resetLibraryCache } from './library.js';
 
 beforeEach(() => resetLibraryCache());
 
@@ -42,4 +42,24 @@ test('keeps the records short enough to sit in every question', () => {
   const text = formatLibrary([{ title: 'Big', content: 'x'.repeat(30000), synced_at: '2026-12-15T18:00:00Z' }]);
   expect(text.length).toBeLessThanOrEqual(12000);
   expect(text.length).toBeGreaterThan(8000);
+});
+
+test('reads the days he trained, by kind, from the synced list', () => {
+  const text = 'Run: 2026-12-11, 2026-12-05, 2026-11-30, 2026-12-05\nLifting: 2026-12-02\n  Any training : 2026-12-11 and 2026-12-02\nNotes: nothing dated here\nBroken: 2026-13-40, 2026-02-30\n';
+  expect(parseDays(text)).toEqual({
+    run: ['2026-11-30', '2026-12-05', '2026-12-11'],
+    lifting: ['2026-12-02'],
+    'any training': ['2026-12-02', '2026-12-11'],
+  });
+  expect(parseDays('')).toEqual({});
+  expect(parseDays(undefined)).toEqual({});
+});
+
+test('fetches that list from his store, and has nothing without a key or a store', async () => {
+  const fetcher = vi.fn(async () => Response.json([{ content: 'Run: 2026-11-14, 2026-11-17', synced_at: '2026-12-15T20:34:00Z' }]));
+  expect(await loadDays({ SUPABASE_SECRET_KEY: 's', SUPABASE_URL: 'https://store.test' }, fetcher)).toEqual({ days: { run: ['2026-11-14', '2026-11-17'] }, syncedAt: '2026-12-15T20:34:00Z' });
+  expect(String(fetcher.mock.calls[0][0])).toContain('atlas_library?source=eq.training-days');
+  expect(await loadDays({}, fetcher)).toEqual({ days: {}, syncedAt: null });
+  const down = vi.fn(async () => new Response('no', { status: 500 }));
+  expect(await loadDays({ SUPABASE_SECRET_KEY: 's' }, down)).toEqual({ days: {}, syncedAt: null });
 });

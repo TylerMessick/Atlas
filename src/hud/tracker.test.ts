@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { dayFrom, doneIn, isoDay, monthGrid, streak } from './tracker';
+import { dayFrom, doneIn, isoDay, monthGrid, recordDays, streak } from './tracker';
 
 const noon = (y: number, m: number, d: number) => new Date(y, m - 1, d, 12);
 const today = noon(2026, 12, 15);
@@ -51,4 +51,19 @@ test('lays a month out in weeks that start on Sunday', () => {
 
 test('counts the marked days in one month', () => {
   expect(doneIn(['2026-11-30', '2026-12-01', '2026-12-15'], 2026, 11)).toBe(2);
+});
+
+const records = { run: ['2026-11-14', '2026-11-17'], lifting: ['2026-12-02'], 'any training': ['2026-11-14'] };
+
+test('a tracker draws on the list of days it names in his records', () => {
+  expect(recordDays({ title: 'Cardio', from: 'run' }, records)).toEqual(['2026-11-14', '2026-11-17']);
+  expect(recordDays({ title: 'Everything', from: 'Any Training' }, records)).toEqual(['2026-11-14']);
+});
+
+test('a tracker that names no list uses one whose name matches its title, singular or plural', () => {
+  expect(recordDays({ title: 'Runs' }, records)).toEqual(['2026-11-14', '2026-11-17']);
+  expect(recordDays({ title: ' lifting ' }, records)).toEqual(['2026-12-02']);
+  expect(recordDays({ title: 'Reading' }, records)).toEqual([]);
+  expect(recordDays({ title: 'Runs', from: 'not a list' }, records)).toEqual(['2026-11-14', '2026-11-17']);
+  expect(recordDays({ title: 'Runs' }, {})).toEqual([]);
 });

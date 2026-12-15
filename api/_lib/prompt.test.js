@@ -61,3 +61,7 @@ test('is told never to answer with a graphic alone, and that a tracker is not hi
   expect(ATLAS_SYSTEM_PROMPT).toContain('Never reply with a graphic or a tag alone');
   expect(ATLAS_SYSTEM_PROMPT).toContain('It is not his calendar');
 });
+
+test('knows a tracker can draw its days from his records instead of copying them out', () => {
+  expect(ATLAS_SYSTEM_PROMPT).toContain('"from":"run"');
+});

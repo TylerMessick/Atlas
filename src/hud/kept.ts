@@ -1,4 +1,4 @@
-import { doneIn, isoDay, streak } from './tracker';
+import { doneIn, isoDay, recordDays, streak } from './tracker';
 import { MAX_KEPT, parseVisual, type Card, type Drawn } from './visual';
 
 const KEY = 'atlas.kept';
@@ -65,14 +65,17 @@ export function saveKept(cards: Card[]): void {
 }
 
 /** What is kept on his screen, a line each, so the brain can name a graphic exactly and knows where a tracker stands. */
-export function describeKept(cards: Card[], today: Date = new Date()): string {
+export function describeKept(cards: Card[], today: Date = new Date(), days: Record<string, string[]> = {}): string {
   return cards
     .filter((card) => card.kept)
     .map(({ visual }) => {
       if (visual.type !== 'tracker') return `${visual.type} "${visual.title}"`;
-      const month = doneIn(visual.done, today.getFullYear(), today.getMonth());
-      const marked = visual.done.includes(isoDay(today)) ? 'today is marked' : 'today is not marked yet';
-      return `tracker "${visual.title}": ${streak(visual.done, today)} days in a row, ${month} marked this month, ${marked}`;
+      // A tracker counts the days he marked by hand together with the ones his records show.
+      const fromRecords = recordDays(visual, days);
+      const all = [...new Set([...visual.done, ...fromRecords])];
+      const month = doneIn(all, today.getFullYear(), today.getMonth());
+      const marked = all.includes(isoDay(today)) ? 'today is marked' : 'today is not marked yet';
+      return `tracker "${visual.title}": ${streak(all, today)} days in a row, ${month} marked this month, ${marked}${fromRecords.length ? ', filled from his records' : ''}`;
     })
     .join('\n');
 }

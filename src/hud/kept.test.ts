@@ -62,3 +62,8 @@ test('a passing graphic with the same title as one from the store gives way to i
   const server = [{ side: 'right', visual: { type: 'tracker', title: 'Reading', done: ['2026-12-14'] } }];
   expect(takeServerKept(local, server, 5, today).map((card) => card.id)).toEqual([6]);
 });
+
+test('the brain is told where a tracker stands counting the days from his records too', () => {
+  const runs: Card[] = [{ id: 1, side: 'left', kept: true, visual: { type: 'tracker', title: 'Runs', done: ['2026-12-15'] } }];
+  expect(describeKept(runs, today, { run: ['2026-12-13', '2026-12-14', '2026-11-30'] })).toBe('tracker "Runs": 3 days in a row, 3 marked this month, today is marked, filled from his records');
+});
