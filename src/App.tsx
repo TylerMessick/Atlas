@@ -168,12 +168,8 @@ export default function App() {
         onState: (state) => setPhase((current) => (current === 'idle' ? current : state)),
         onTurn(turn) {
           setTurns((all) => [...all, turn]);
-          // Every talk is kept in his own store. A tap on a card is not a talk, and neither is a turn that got no answer.
-          if (!DEMO && canStore.current && !turn.user.startsWith('(screen)') && turn.reply) {
-            apiFetch('/api/memory', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ talk: { said: turn.user, reply: turn.reply } }) })
-              .then(() => setMemoryTick((tick) => tick + 1))
-              .catch((error) => addLog('warn', `This talk was not saved: ${messageOf(error)}`));
-          }
+          // Every talk is now saved by the server as the reply ends, so closing the tab cannot lose one.
+          if (!DEMO && !turn.user.startsWith('(screen)') && turn.reply) window.setTimeout(() => setMemoryTick((tick) => tick + 1), 1500);
           if (turn.silent) {
             // A typed turn: the answer goes into the chat as text and nothing is spoken.
             chatId.current += 1;
@@ -233,23 +229,16 @@ export default function App() {
             .catch((error) => fail(messageOf(error)));
         },
         onMemory(tag, json) {
-          let request: { kind?: unknown; text?: unknown; id?: unknown } = {};
+          // The server saves these itself as the reply ends; the page only says so and refreshes the Memory view.
+          let request: { text?: unknown } = {};
           try {
             request = JSON.parse(json) as typeof request;
           } catch {
             return;
           }
           if (DEMO) return addLog('info', tag === 'remember' ? `Would remember: ${String(request.text ?? '')}` : 'Would forget a note');
-          const sent =
-            tag === 'remember'
-              ? apiFetch('/api/memory', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: request.kind, text: request.text }) })
-              : apiFetch(`/api/memory?id=${encodeURIComponent(String(request.id ?? ''))}`, { method: 'DELETE' });
-          sent
-            .then(() => {
-              addLog('info', tag === 'remember' ? `Remembered: ${String(request.text ?? '')}` : 'Forgot a note.');
-              setMemoryTick((tick) => tick + 1);
-            })
-            .catch((error) => fail(`Memory was not changed: ${messageOf(error)}`));
+          addLog('info', tag === 'remember' ? `Remembered: ${String(request.text ?? '')}` : 'Forgot a note.');
+          window.setTimeout(() => setMemoryTick((tick) => tick + 1), 1500);
         },
       }),
     [addLog, fail, player],
@@ -544,12 +533,10 @@ export default function App() {
       apiFetch('/api/memory?board=1', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: `{"cards":${packed}}` })
         .then(() => {
           boardSent.current = packed;
+          boardDirty.current = false;
         })
         .catch(() => {
-          // Not saved this time; the next change tries again and this device still has it.
-        })
-        .finally(() => {
-          boardDirty.current = false;
+          // Not saved this time. It stays marked as changed here, so a pull from the store cannot replace it, and the next change tries again.
         });
     }, 700);
     return () => window.clearTimeout(id);

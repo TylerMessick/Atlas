@@ -14,6 +14,10 @@ export type Visual =
   | { type: 'compare'; title: string; columns: string[]; rows: Array<{ label: string; values: string[] }> }
   | { type: 'stats'; title: string; stats: Array<{ value: string; label: string }> }
   | { type: 'bars'; title: string; unit?: string; bars: Array<{ label: string; value: number }> }
+  /** A record log: every entry as a row, with headline figures above it. */
+  | { type: 'table'; title: string; columns: string[]; rows: string[][]; summary?: Array<{ value: string; label: string }>; note?: string }
+  /** A trend over time. `shown` is how a point's value reads, such as a pace; `lowerIsBetter` turns the best point the other way. */
+  | { type: 'line'; title: string; unit?: string; points: Array<{ label: string; value: number; shown?: string }>; lowerIsBetter?: boolean }
   | { type: 'note'; title: string; body: string; example?: string }
   | { type: 'quiz'; title: string; questions: Question[] }
   | { type: 'choices'; title: string; prompt?: string; options: string[] }
@@ -43,6 +47,11 @@ export interface Card {
   kept?: boolean;
 }
 
+/** A log card holds every entry he asked for, up to this many. */
+export const MAX_TABLE_ROWS = 60;
+export const MAX_TABLE_COLUMNS = 6;
+export const MAX_LINE_POINTS = 30;
+
 /** How many graphics can be kept at once, so the board always has room for what the conversation brings. */
 export const MAX_KEPT = 4;
 
@@ -52,6 +61,8 @@ const DEFAULT_TITLE: Record<Drawn['type'], string> = {
   compare: 'Compare',
   stats: 'Numbers',
   bars: 'Chart',
+  table: 'Log',
+  line: 'Trend',
   note: 'Note',
   quiz: 'Quiz',
   choices: 'Your call',
@@ -149,14 +160,14 @@ function read(raw: string, today: Date): Visual | null {
           return label ? (time ? { time, label } : { label }) : null;
         })
         .filter((s): s is { time?: string; label: string } => s !== null)
-        .slice(0, 8);
+        .slice(0, 12);
       return steps.length >= 2 ? { type, title, steps } : null;
     }
     case 'list': {
       const items = array(v.items)
-        .map((item) => text(item, 90))
+        .map((item) => text(item, 120))
         .filter(Boolean)
-        .slice(0, 8);
+        .slice(0, 15);
       if (!items.length) return null;
       // Which entries he has ticked; only the page writes this, when it saves a kept list.
       const ticked = [...new Set(array(v.ticked).filter((i): i is number => typeof i === 'number' && Number.isInteger(i) && i >= 0 && i < items.length))].sort((a, b) => a - b);
@@ -166,7 +177,7 @@ function read(raw: string, today: Date): Visual | null {
       const columns = array(v.columns)
         .map((c) => text(c, 28))
         .filter(Boolean)
-        .slice(0, 3);
+        .slice(0, 4);
       const rows = array(v.rows)
         .map((r) => {
           const row = record(r);
@@ -174,24 +185,62 @@ function read(raw: string, today: Date): Visual | null {
           return { label: text(row.label, 28), values: columns.map((_, i) => values[i] ?? '') };
         })
         .filter((row) => row.label && row.values.some(Boolean))
-        .slice(0, 6);
+        .slice(0, 10);
       return columns.length >= 2 && rows.length ? { type, title, columns, rows } : null;
     }
     case 'stats': {
       const stats = array(v.stats)
         .map((s) => ({ value: text(record(s).value, 12), label: text(record(s).label, 32) }))
         .filter((s) => s.value)
-        .slice(0, 4);
+        .slice(0, 6);
       return stats.length ? { type, title, stats } : null;
     }
     case 'bars': {
       const bars = array(v.bars)
         .map((b) => ({ label: text(record(b).label, 28), value: record(b).value }))
         .filter((b): b is { label: string; value: number } => Boolean(b.label) && typeof b.value === 'number' && Number.isFinite(b.value) && b.value >= 0)
-        .slice(0, 6);
+        .slice(0, 12);
       if (bars.length < 2) return null;
       const unit = text(v.unit, 8);
       return unit ? { type, title, unit, bars } : { type, title, bars };
+    }
+    case 'table': {
+      const columns = array(v.columns)
+        .map((c) => text(c, 20))
+        .filter(Boolean)
+        .slice(0, MAX_TABLE_COLUMNS);
+      if (columns.length < 2) return null;
+      const rows = array(v.rows)
+        .map((r) => {
+          // A row may come as a list of cells or as an object keyed by column name.
+          const cells = Array.isArray(r) ? r : columns.map((column) => record(r)[column]);
+          return columns.map((_, i) => text(cells[i], 28));
+        })
+        .filter((row) => row.some(Boolean))
+        .slice(0, MAX_TABLE_ROWS);
+      if (!rows.length) return null;
+      const summary = array(v.summary)
+        .map((s) => ({ value: text(record(s).value, 12), label: text(record(s).label, 24) }))
+        .filter((s) => s.value && s.label)
+        .slice(0, 4);
+      const note = text(v.note, 160);
+      return { type, title, columns, rows, ...(summary.length ? { summary } : {}), ...(note ? { note } : {}) };
+    }
+    case 'line': {
+      const points = array(v.points)
+        .map((p) => {
+          const point = record(p);
+          const label = text(point.label, 16);
+          const value = point.value;
+          if (!label || !amount(value)) return null;
+          const shown = text(point.shown, 12);
+          return shown ? { label, value, shown } : { label, value };
+        })
+        .filter((p): p is { label: string; value: number; shown?: string } => p !== null)
+        .slice(0, MAX_LINE_POINTS);
+      if (points.length < 2) return null;
+      const unit = text(v.unit, 10);
+      return { type, title, points, ...(unit ? { unit } : {}), ...(v.lowerIsBetter === true ? { lowerIsBetter: true } : {}) };
     }
     case 'note': {
       const body = text(v.body, 240);

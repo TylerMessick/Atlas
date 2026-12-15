@@ -51,7 +51,7 @@ test('picks the words worth looking up from what he said', () => {
 });
 
 test('rules and things to remember are read from the store, in the order he gave them', async () => {
-  const fetcher = store({ atlas_memory: [{ id: 1, kind: 'rule', body: 'Be brief.' }, { id: 2, kind: 'fact', body: 'ACFT January 12.' }, { id: 3, kind: 'rule', body: 'No small talk.' }] });
+  const fetcher = store({ atlas_memory: [{ id: 3, kind: 'rule', body: 'No small talk.' }, { id: 2, kind: 'fact', body: 'ACFT January 12.' }, { id: 1, kind: 'rule', body: 'Be brief.' }] });
   expect(await listNotes(env, fetcher)).toEqual({ rules: [{ id: 1, text: 'Be brief.' }, { id: 3, text: 'No small talk.' }], facts: [{ id: 2, text: 'ACFT January 12.' }] });
   const [url, init] = fetcher.mock.calls[0];
   expect(url).toContain('https://store.test/rest/v1/atlas_memory?');
@@ -95,7 +95,7 @@ const recentRows = [
   { id: 7, said: 'Older', reply: 'r7', at: '2026-12-14T02:00:00Z' },
 ];
 
-test('memory for a turn: his notes, the last talks before this visit oldest first, and older ones that match', async () => {
+test('memory for a turn: his notes, the latest talks not already in the conversation oldest first, and older ones that match', async () => {
   const fetcher = store({
     atlas_memory: [{ id: 1, kind: 'rule', body: 'Be brief.' }],
     atlas_talks: recentRows,
@@ -108,7 +108,12 @@ test('memory for a turn: his notes, the last talks before this visit oldest firs
   expect(memory.recalled.map((t) => t.id)).toEqual([2]);
 
   const recentCall = fetcher.mock.calls.find(([url]) => String(url).includes('/atlas_talks?'));
-  expect(decodeURIComponent(recentCall[0])).toContain(`at=lt.${since}`);
+  expect(decodeURIComponent(recentCall[0])).toContain('order=at.desc');
+
+  // A talk that is still in the conversation being answered is not repeated as an earlier one.
+  resetMemoryCache();
+  const again = await loadMemory({ since, question: 'ok', said: ['newest before this VISIT'] }, env, fetcher);
+  expect(again.recent.map((t) => t.id)).toEqual([7]);
   const recallCall = fetcher.mock.calls.find(([url]) => String(url).includes('/rpc/atlas_recall'));
   expect(JSON.parse(recallCall[1].body)).toEqual({ q: 'ironman or plan', before: since, n: 5 });
 });

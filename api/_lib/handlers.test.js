@@ -98,7 +98,8 @@ test('brain streams the model text back even when the first upstream chunk has n
   expect(init.headers['anthropic-version']).toBe('2023-06-01');
   const sent = JSON.parse(init.body);
   expect(sent.model).toBe('claude-haiku-5-5');
-  expect(sent.max_tokens).toBe(700);
+  expect(sent.max_tokens).toBe(6000);
+  expect(sent.output_config).toEqual({ effort: 'low' });
   expect(sent.stream).toBe(true);
   expect(sent.messages).toEqual(hello.messages);
   expect(sent.system).toContain('Atlas');
@@ -114,7 +115,8 @@ test('brain sends a turn that asks for depth straight to the stronger model', as
   expect(outbound).toHaveBeenCalledTimes(1);
   const sent = JSON.parse(outbound.mock.calls[0][1].body);
   expect(sent.model).toBe('claude-sonnet-5-5');
-  expect(sent.max_tokens).toBe(1200);
+  expect(sent.max_tokens).toBe(12000);
+  expect(sent.output_config).toEqual({ effort: 'medium' });
   expect(sent.system).toContain('deeper pass');
 });
 
@@ -312,10 +314,28 @@ test('brain drops leading assistant turns so the conversation starts with the us
   ]);
 });
 
+test('brain clips a long message and shortens a big earlier graphic instead of refusing the turn', async () => {
+  configure({ ANTHROPIC_API_KEY: 'k' });
+  const outbound = provider(() => new Response(chunked([sseDelta('Ok.')]), { status: 200 }));
+  const table = JSON.stringify({ type: 'table', title: 'Runs', columns: ['Date', 'Miles'], rows: Array.from({ length: 60 }, (_, i) => [`Day ${i}`, `${i}.00`]) });
+  const messages = [
+    { role: 'user', content: 'show my runs' },
+    { role: 'assistant', content: `Sixty runs.\n<visual>${table}</visual>` },
+    { role: 'user', content: 'a'.repeat(9000) },
+  ];
+  const res = await brain.fetch(call('/api/brain', { body: { messages } }));
+  expect(res.status).toBe(200);
+  await res.text();
+  const sent = JSON.parse(outbound.mock.calls[0][1].body).messages;
+  expect(sent[1].content.length).toBeLessThan(1000);
+  expect(sent[1].content).toContain('"title":"Runs"');
+  expect(sent[1].content).toContain('"rowsTotal":60');
+  expect(sent[2].content.length).toBe(8000);
+});
+
 test.each([
   ['messages is not a list', { messages: 'hi' }],
   ['a role the model does not accept', { messages: [{ role: 'system', content: 'x' }] }],
-  ['a message over 4000 characters', { messages: [{ role: 'user', content: 'a'.repeat(4001) }] }],
   ['more than 40 messages', { messages: Array.from({ length: 41 }, () => ({ role: 'user', content: 'x' })) }],
   ['a conversation that ends on Atlas', { messages: [{ role: 'user', content: 'x' }, { role: 'assistant', content: 'y' }] }],
 ])('brain refuses %s', async (_name, body) => {
@@ -557,7 +577,7 @@ test('the board refuses a wrong passcode, anything that is not a short list, and
   expect((await memory.fetch(call('/api/memory?board=1', { method: 'GET', key: 'nope' }))).status).toBe(401);
   expect((await memory.fetch(call('/api/memory?board=1', { method: 'PUT', body: { cards: 'all of them' } }))).status).toBe(400);
   expect((await memory.fetch(call('/api/memory?board=1', { method: 'PUT', body: { cards: Array.from({ length: 9 }, () => ({})) } }))).status).toBe(400);
-  expect((await memory.fetch(call('/api/memory?board=1', { method: 'PUT', body: { cards: [{ blob: 'x'.repeat(30000) }] } }))).status).toBe(400);
+  expect((await memory.fetch(call('/api/memory?board=1', { method: 'PUT', body: { cards: [{ blob: 'x'.repeat(130000) }] } }))).status).toBe(400);
   expect(outbound).not.toHaveBeenCalled();
 });
 

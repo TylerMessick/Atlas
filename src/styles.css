@@ -1904,3 +1904,195 @@ button.danger {
     height: 20px;
   }
 }
+
+/* Log card: every entry he asked for, with the headline figures above. */
+.g-log {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+
+.g-log-sum {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(76px, 1fr));
+  gap: 6px;
+}
+
+.g-log-sum div {
+  padding: 6px 8px 5px;
+  border: 1px solid var(--line-soft);
+  background: linear-gradient(180deg, rgba(64, 136, 214, 0.16), rgba(64, 136, 214, 0.03));
+  animation: rise 0.45s ease-out both;
+}
+
+.g-log-sum b {
+  display: block;
+  font: 700 24px/1 var(--display);
+  color: var(--bright);
+  text-shadow: 0 0 12px rgba(110, 190, 255, 0.45);
+}
+
+.g-log-sum span {
+  display: block;
+  margin-top: 4px;
+  font-size: 11.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+.g-log-scroll {
+  min-height: 0;
+  max-height: 340px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line-soft);
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+
+.g-log table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14.5px;
+}
+
+.g-log th,
+.g-log td {
+  padding: 5px 9px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.g-log thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  font: 600 11.5px var(--display);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--blue);
+  background: #0b2038;
+  border-bottom: 1px solid var(--line);
+}
+
+.g-log tbody tr {
+  border-bottom: 1px solid var(--line-soft);
+  animation: rise 0.35s ease-out both;
+}
+
+.g-log tbody tr:nth-child(even) {
+  background: rgba(96, 170, 240, 0.05);
+}
+
+.g-log tbody tr:hover {
+  background: rgba(124, 196, 255, 0.12);
+}
+
+.g-log tbody td:first-child {
+  color: var(--ink);
+}
+
+.g-log .num {
+  text-align: right;
+  font: 13.5px var(--mono);
+  color: var(--bright);
+}
+
+.g-log .blank {
+  color: var(--dim);
+  opacity: 0.5;
+}
+
+.g-log-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0;
+  font-size: 12.5px;
+  letter-spacing: 0.06em;
+  color: var(--dim);
+}
+
+/* Trend card: a line over time, latest and best above it. */
+.g-trend-head {
+  display: flex;
+  gap: 18px;
+}
+
+.g-trend-head b {
+  display: block;
+  font: 700 28px/1 var(--display);
+  color: var(--bright);
+  text-shadow: 0 0 14px rgba(110, 190, 255, 0.5);
+}
+
+.g-trend-head div + div b {
+  color: var(--ok);
+  text-shadow: 0 0 12px rgba(86, 240, 168, 0.35);
+}
+
+.g-trend-head span {
+  display: block;
+  margin-top: 4px;
+  font-size: 11.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+.g-trend svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-top: 6px;
+}
+
+.g-trend .axis {
+  stroke: var(--line-soft);
+}
+
+.g-trend .trace {
+  fill: none;
+  stroke: #9fd4ff;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 4px rgba(124, 196, 255, 0.6));
+  stroke-dasharray: 1200;
+  animation: draw 1.1s ease-out both;
+}
+
+.g-trend .dot {
+  fill: #cfeaff;
+}
+
+.g-trend .best {
+  fill: var(--ok);
+  stroke: #04140c;
+  stroke-width: 1.5;
+}
+
+.g-trend .tick {
+  font: 10px var(--mono);
+  fill: var(--dim);
+}
+
+.g-trend .tick.end {
+  text-anchor: end;
+}
+
+@keyframes draw {
+  from {
+    stroke-dashoffset: 1200;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@media (max-width: 1099px) {
+  .g-log-scroll {
+    max-height: 420px;
+  }
+}

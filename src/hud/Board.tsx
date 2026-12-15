@@ -159,6 +159,10 @@ function Graphic({ visual, onAct, onChange, days }: { visual: Drawn; onAct?: Act
         </div>
       );
     }
+    case 'table':
+      return <Log visual={visual} />;
+    case 'line':
+      return <Trend visual={visual} />;
     case 'progress': {
       const pct = Math.min(100, Math.round((visual.value / visual.target) * 100));
       return (
@@ -190,6 +194,120 @@ function Graphic({ visual, onAct, onChange, days }: { visual: Drawn; onAct?: Act
     case 'timer':
       return <Timer visual={visual} onAct={onAct} />;
   }
+}
+
+/** A cell reads as a figure when it is mostly digits: a distance, a pace, a time. Figures line up on the right. */
+const figure = (cell: string) => /^[~≈+-]?[\d.,:/]+\s?[a-z%/°]{0,6}\.?$/i.test(cell.trim());
+
+/** Every entry he asked for, with the headline figures above. The rows scroll inside the card so none is lost. */
+function Log({ visual }: { visual: Extract<Drawn, { type: 'table' }> }) {
+  const numeric = visual.columns.map((_, c) => {
+    const filled = visual.rows.map((row) => row[c]).filter(Boolean);
+    return filled.length > 0 && filled.filter(figure).length >= filled.length * 0.6;
+  });
+  return (
+    <div className="g-log">
+      {visual.summary && (
+        <div className="g-log-sum">
+          {visual.summary.map((s, i) => (
+            <div key={i} style={after(i)}>
+              <b>{s.value}</b>
+              <span>{s.label}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="g-log-scroll">
+        <table>
+          <thead>
+            <tr>
+              {visual.columns.map((column, c) => (
+                <th key={c} scope="col" className={numeric[c] ? 'num' : undefined}>
+                  {column}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {visual.rows.map((row, r) => (
+              <tr key={r} style={after(Math.min(r, 12), 0.15)}>
+                {row.map((cell, c) => (
+                  <td key={c} className={numeric[c] ? 'num' : undefined}>
+                    {cell || <span className="blank">-</span>}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="g-log-foot">
+        <span>
+          {visual.rows.length} {visual.rows.length === 1 ? 'entry' : 'entries'}
+        </span>
+        {visual.note && <span>{visual.note}</span>}
+      </p>
+    </div>
+  );
+}
+
+/** A trend line with its points, the latest value large, and the best one marked. */
+function Trend({ visual }: { visual: Extract<Drawn, { type: 'line' }> }) {
+  const W = 320;
+  const H = 120;
+  const pad = { l: 6, r: 6, t: 14, b: 18 };
+  const values = visual.points.map((p) => p.value);
+  const lo = Math.min(...values);
+  const hi = Math.max(...values);
+  const span = hi - lo || 1;
+  const x = (i: number) => pad.l + (i * (W - pad.l - pad.r)) / (visual.points.length - 1);
+  // Up on the chart always means better: a pace that drops climbs.
+  const y = (v: number) => {
+    const t = (v - lo) / span;
+    return pad.t + (visual.lowerIsBetter ? t : 1 - t) * (H - pad.t - pad.b);
+  };
+  const line = visual.points.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p.value).toFixed(1)}`).join(' ');
+  const area = `${line} L${x(visual.points.length - 1).toFixed(1)},${H - pad.b} L${x(0).toFixed(1)},${H - pad.b} Z`;
+  const best = values.indexOf(visual.lowerIsBetter ? lo : hi);
+  const last = visual.points[visual.points.length - 1];
+  const first = visual.points[0];
+  const reads = (p: { value: number; shown?: string }) => p.shown ?? `${p.value.toLocaleString()}${visual.unit ? ` ${visual.unit}` : ''}`;
+  return (
+    <div className="g-trend">
+      <div className="g-trend-head">
+        <div>
+          <b>{reads(last)}</b>
+          <span>latest, {last.label}</span>
+        </div>
+        <div>
+          <b>{reads(visual.points[best])}</b>
+          <span>best, {visual.points[best].label}</span>
+        </div>
+      </div>
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${visual.title}: from ${reads(first)} on ${first.label} to ${reads(last)} on ${last.label}`}>
+        <defs>
+          <linearGradient id="trend-fill" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#7cc4ff" stopOpacity="0.35" />
+            <stop offset="100%" stopColor="#7cc4ff" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        <line x1={pad.l} x2={W - pad.r} y1={H - pad.b} y2={H - pad.b} className="axis" />
+        <path d={area} fill="url(#trend-fill)" />
+        <path d={line} className="trace" />
+        {visual.points.map((p, i) => (
+          <circle key={i} cx={x(i)} cy={y(p.value)} r={i === best ? 4.5 : 2.6} className={i === best ? 'best' : 'dot'}>
+            <title>{`${p.label}: ${reads(p)}`}</title>
+          </circle>
+        ))}
+        <text x={pad.l} y={H - 4} className="tick">
+          {first.label}
+        </text>
+        <text x={W - pad.r} y={H - 4} className="tick end">
+          {last.label}
+        </text>
+      </svg>
+    </div>
+  );
 }
 
 /** A list he can tick off by tapping. The ticks travel with the list, so a kept list comes back as he left it. */

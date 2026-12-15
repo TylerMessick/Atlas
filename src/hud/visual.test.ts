@@ -134,7 +134,7 @@ test('clips long text and caps how many entries a graphic holds', () => {
   const visual = parseVisual(`{"type":"list","title":"${long}","items":${items}}`) as Extract<Visual, { type: 'list' }>;
   expect(visual.title.length).toBeLessThanOrEqual(60);
   expect(visual.title.endsWith('…')).toBe(true);
-  expect(visual.items).toHaveLength(8);
+  expect(visual.items).toHaveLength(15);
 });
 
 const list = (title: string): Visual => ({ type: 'list', title, items: ['a'] });
@@ -290,4 +290,29 @@ test('a tracker can name the list in his records that it fills from, and keeps t
   // An existing tracker gets linked when the brain names the list later.
   const plain = placeCard([], { type: 'tracker', title: 'Runs', done: ['2026-12-01'] }, 1);
   expect(placeCard(plain, { type: 'tracker', title: 'Runs', done: [], from: 'run' }, 2)[0].visual).toEqual({ type: 'tracker', title: 'Runs', done: ['2026-12-01'], from: 'run' });
+});
+
+test('a table keeps every row, fills object rows by column name and keeps blank cells', () => {
+  const rows = Array.from({ length: 25 }, (_, i) => [`Day ${i + 1}`, `${i + 1}.0`, '']);
+  const visual = parseVisual(JSON.stringify({ type: 'table', title: 'Runs', columns: ['Date', 'Miles', 'Pace'], rows: [...rows, { Date: 'Dec 11', Miles: '6.93', Pace: '8:56 /mi' }], summary: [{ value: '26', label: 'runs' }], note: 'Pace only for recent runs' }));
+  expect(visual).toMatchObject({ type: 'table', columns: ['Date', 'Miles', 'Pace'], summary: [{ value: '26', label: 'runs' }], note: 'Pace only for recent runs' });
+  if (visual?.type !== 'table') throw new Error('not a table');
+  expect(visual.rows).toHaveLength(26);
+  expect(visual.rows[0]).toEqual(['Day 1', '1.0', '']);
+  expect(visual.rows[25]).toEqual(['Dec 11', '6.93', '8:56 /mi']);
+});
+
+test('a table needs two columns and a row, and caps both', () => {
+  expect(parseVisual('{"type":"table","columns":["Only"],"rows":[["a"]]}')).toBeNull();
+  expect(parseVisual('{"type":"table","columns":["A","B"],"rows":[]}')).toBeNull();
+  const wide = parseVisual(JSON.stringify({ type: 'table', columns: ['1', '2', '3', '4', '5', '6', '7', '8'], rows: Array.from({ length: 90 }, () => ['x', 'y']) }));
+  if (wide?.type !== 'table') throw new Error('not a table');
+  expect(wide.columns).toHaveLength(6);
+  expect(wide.rows).toHaveLength(60);
+});
+
+test('a trend keeps numeric points in order with how each reads', () => {
+  const visual = parseVisual('{"type":"line","title":"Pace","unit":"min/mi","lowerIsBetter":true,"points":[{"label":"Nov 30","value":7.85,"shown":"7:51"},{"label":"bad","value":"x"},{"label":"Dec 11","value":8.93,"shown":"8:56"}]}');
+  expect(visual).toEqual({ type: 'line', title: 'Pace', unit: 'min/mi', lowerIsBetter: true, points: [{ label: 'Nov 30', value: 7.85, shown: '7:51' }, { label: 'Dec 11', value: 8.93, shown: '8:56' }] });
+  expect(parseVisual('{"type":"line","points":[{"label":"a","value":1}]}')).toBeNull();
 });

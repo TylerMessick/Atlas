@@ -2,8 +2,9 @@ import { checkPasscode } from './_lib/auth.js';
 import { cleanConnections } from './_lib/connections.js';
 import { json, readJson, upstreamError } from './_lib/http.js';
 import { libraryKey, loadLibrary } from './_lib/library.js';
-import { cleanSince, formatMemory, loadMemory } from './_lib/memory.js';
-import { BRAIN_MODEL, DEEP_MODEL, MCP_BETA, WEB_SEARCH_TOOL, buildSystemPrompt, cleanMessages, cleanScreen, replyTokens, todayLine } from './_lib/prompt.js';
+import { formatMemory, loadMemory } from './_lib/memory.js';
+import { BRAIN_MODEL, DEEP_MODEL, MCP_BETA, WEB_SEARCH_TOOL, buildSystemPrompt, cleanMessages, cleanScreen, effortFor, replyTokens, todayLine } from './_lib/prompt.js';
+import { keeping } from './_lib/remember.js';
 import { routed, wantsDepth } from './_lib/route.js';
 import { spotifyConfigured } from './_lib/spotify.js';
 import { createSseTextParser } from './_lib/sse.js';
@@ -15,6 +16,7 @@ function ask(key, tier, messages, connections, library, can, more, signal) {
   const payload = {
     model: tier === 'deep' ? DEEP_MODEL : BRAIN_MODEL,
     max_tokens: replyTokens(tier, connections.length > 0),
+    output_config: { effort: effortFor(tier) },
     system: buildSystemPrompt(connections, tier, library, can, more),
     messages,
     stream: true,
@@ -136,7 +138,7 @@ export default {
     const stored = Boolean(libraryKey());
     const can = { log: stored, memory: stored, music: spotifyConfigured(), web: process.env.ATLAS_WEB_SEARCH !== 'off' };
     const question = messages[messages.length - 1].content;
-    const [library, memory] = await Promise.all([loadLibrary(), stored ? loadMemory({ since: cleanSince(body?.since), question }) : null]);
+    const [library, memory] = await Promise.all([loadLibrary(), stored ? loadMemory({ since: new Date().toISOString(), question, said: messages.filter((m) => m.role === 'user').map((m) => m.content) }) : null]);
     const more = { today: todayLine(new Date(), body?.zone), screen: cleanScreen(body?.screen), memory: memory ? formatMemory(memory, body?.zone) : '' };
     const upstream = await ask(key, tier, messages, connections, library, can, more, request.signal);
     if (!upstream.ok || !upstream.body) {
@@ -169,7 +171,10 @@ export default {
             yield* orAgain(textPieces(stronger, (mark.deep = {})), again('deep'), mark);
           });
 
-    const logged = noted(pieces, () => ({ tier, status: upstream.status, handedOver, ...seen, ...mark }));
+    // His notes are saved here, as the reply ends, rather than by the page, so nothing he asked to keep depends on the tab staying open.
+    const memo = {};
+    const kept = keeping(pieces, question, can.memory, (done) => Object.assign(memo, done));
+    const logged = noted(kept, () => ({ tier, status: upstream.status, handedOver, ...seen, ...mark, ...(Object.keys(memo).length ? { memory: memo } : {}) }));
     return new Response(toStream(logged), {
       headers: {
         'content-type': 'text/plain; charset=utf-8',

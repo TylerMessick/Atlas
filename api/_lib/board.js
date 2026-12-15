@@ -4,7 +4,7 @@ import { libraryKey, storeUrl } from './library.js';
 
 // A few more than the page will ever keep, so a newer page is not refused by an older server.
 const MAX_CARDS = 8;
-const MAX_BOARD_CHARS = 20_000;
+const MAX_BOARD_CHARS = 120_000;
 
 const headers = (key) => ({ apikey: key, authorization: `Bearer ${key}`, 'content-type': 'application/json' });
 

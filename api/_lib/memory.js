@@ -9,7 +9,9 @@ const MAX_NOTE_CHARS = 400;
 const MAX_SAID_CHARS = 4000;
 const MAX_REPLY_CHARS = 6000;
 // What one turn's prompt may carry.
-const NOTES_SENT = 60;
+const RULES_SENT = 200;
+const FACTS_SENT = 150;
+const NOTES_READ = 1000;
 const RECENT_TALKS = 12;
 const RECALLED_TALKS = 5;
 const MAX_RECENT_CHARS = 4500;
@@ -17,18 +19,19 @@ const MAX_RECALLED_CHARS = 2500;
 const SAID_SHOWN = 300;
 const REPLY_SHOWN = 400;
 // Looking through older talks must never be the reason an answer is slow.
-const RECALL_WAIT_MS = 350;
-const NOTES_FRESH_MS = 30_000;
+const RECALL_WAIT_MS = 900;
+const RECENT_FRESH_MS = 5_000;
+// Short, so a note saved or dropped from the Memory view reaches the next answer quickly.
+const NOTES_FRESH_MS = 5_000;
 
 const NOTHING = () => ({ rules: [], facts: [], recent: [], recalled: [] });
 const NO_KEY = { ok: false, status: 500, error: 'SUPABASE_SECRET_KEY is not set' };
 
 let notesCache = { at: -Infinity, value: null };
-const recentCache = new Map();
 
 export function resetMemoryCache() {
   notesCache = { at: -Infinity, value: null };
-  recentCache.clear();
+  recentCache = { at: -Infinity, list: [] };
 }
 
 /** {kind, text} for a rule or a thing to remember, or null. */
@@ -105,8 +108,8 @@ const isTalk = (row) => Number.isInteger(row?.id) && typeof row.said === 'string
 export async function listNotes(env = process.env, fetcher = fetch) {
   const found = { rules: [], facts: [] };
   if (!libraryKey(env)) return found;
-  const { list } = await rows(env, fetcher, 'atlas_memory?select=id,kind,body&order=id.asc&limit=200');
-  for (const row of list) {
+  const { list } = await rows(env, fetcher, `atlas_memory?select=id,kind,body&order=id.desc&limit=${NOTES_READ}`);
+  for (const row of [...list].reverse()) {
     if (!Number.isInteger(row?.id) || typeof row.body !== 'string') continue;
     if (row.kind === 'rule') found.rules.push({ id: row.id, text: row.body });
     else if (row.kind === 'fact') found.facts.push({ id: row.id, text: row.body });
@@ -142,19 +145,20 @@ export async function removeNote(id, env = process.env, fetcher = fetch) {
 }
 
 export function forgetTalk(id, env = process.env, fetcher = fetch) {
-  recentCache.clear();
+  recentCache = { at: -Infinity, list: [] };
   return remove('atlas_talks', id, env, fetcher);
 }
 
 /** Forgets every saved talk. His rules and the things to remember are untouched. */
 export async function forgetTalks(env = process.env, fetcher = fetch) {
-  recentCache.clear();
+  recentCache = { at: -Infinity, list: [] };
   // The store refuses a delete that does not say which rows; every row has an id above zero.
   const done = await change(env, fetcher, 'atlas_talks?id=gt.0', { method: 'DELETE' });
   return done.ok ? { ok: true } : done;
 }
 
 export async function saveTalk(talk, env = process.env, fetcher = fetch) {
+  recentCache = { at: -Infinity, list: [] };
   const done = await change(env, fetcher, 'atlas_talks', {
     method: 'POST',
     headers: { prefer: 'return=minimal' },
@@ -174,30 +178,39 @@ export async function listTalks(limit = 30, env = process.env, fetcher = fetch) 
 
 async function notesForBrain(env, fetcher, now) {
   if (notesCache.value && now - notesCache.at < NOTES_FRESH_MS) return notesCache.value;
-  const { ok, list } = await rows(env, fetcher, 'atlas_memory?select=id,kind,body&order=id.asc&limit=200');
+  // Newest first from the store, so the latest notes are never the ones left out; then back into the order he gave them.
+  const { ok, list } = await rows(env, fetcher, `atlas_memory?select=id,kind,body&order=id.desc&limit=${NOTES_READ}`);
   const value = { rules: [], facts: [] };
-  for (const row of list) {
+  for (const row of [...list].reverse()) {
     if (!Number.isInteger(row?.id) || typeof row.body !== 'string') continue;
     if (row.kind === 'rule') value.rules.push({ id: row.id, text: row.body });
     else if (row.kind === 'fact') value.facts.push({ id: row.id, text: row.body });
   }
-  value.rules = value.rules.slice(-NOTES_SENT);
-  value.facts = value.facts.slice(-NOTES_SENT);
+  value.rules = value.rules.slice(-RULES_SENT);
+  value.facts = value.facts.slice(-FACTS_SENT);
   if (ok) notesCache = { at: now, value };
   return value;
 }
 
-/** The last talks before this visit, oldest first. They do not change during a visit, so they are read once. */
-async function recentBefore(since, env, fetcher) {
-  if (recentCache.has(since)) return recentCache.get(since);
-  const { ok, list } = await rows(env, fetcher, `atlas_talks?select=id,said,reply,at&at=lt.${encodeURIComponent(since)}&order=at.desc&limit=${RECENT_TALKS}`);
-  const recent = list.filter(isTalk).map(asTalk).reverse();
-  if (ok) {
-    if (recentCache.size >= 8) recentCache.delete(recentCache.keys().next().value);
-    recentCache.set(since, recent);
+/**
+ * The latest saved talks, oldest first, leaving out the ones already in the conversation being answered.
+ * Going by what is in the conversation rather than when the page opened means nothing falls between the two:
+ * a talk that has slid out of the recent messages comes back here, and so do talks from his other devices.
+ */
+let recentCache = { at: -Infinity, list: [] };
+async function latestTalks(present, env, fetcher, now) {
+  let list = recentCache.list;
+  if (now - recentCache.at >= RECENT_FRESH_MS) {
+    const read = await rows(env, fetcher, `atlas_talks?select=id,said,reply,at&order=at.desc&limit=${RECENT_TALKS + 20}`);
+    if (read.ok) {
+      list = read.list.filter(isTalk).map(asTalk);
+      recentCache = { at: now, list };
+    }
   }
-  return recent;
+  return list.filter((talk) => !present.has(normal(talk.said))).slice(0, RECENT_TALKS).reverse();
 }
+
+const normal = (text) => String(text).toLowerCase().replace(/\s+/g, ' ').trim();
 
 async function recalledBefore(since, question, env, fetcher, wait) {
   const q = recallTerms(question);
@@ -220,12 +233,13 @@ async function recalledBefore(since, question, env, fetcher, wait) {
  * there is no key or the store cannot be reached; a turn is never failed or
  * held up for the sake of memory.
  */
-export async function loadMemory({ since, question }, env = process.env, fetcher = fetch, wait = RECALL_WAIT_MS, now = Date.now()) {
+export async function loadMemory({ since, question, said = [] }, env = process.env, fetcher = fetch, wait = RECALL_WAIT_MS, now = Date.now()) {
   if (!libraryKey(env)) return NOTHING();
   try {
-    const [notes, recent, recalled] = await Promise.all([notesForBrain(env, fetcher, now), recentBefore(since, env, fetcher), recalledBefore(since, question, env, fetcher, wait)]);
+    const present = new Set(said.map(normal));
+    const [notes, recent, recalled] = await Promise.all([notesForBrain(env, fetcher, now), latestTalks(present, env, fetcher, now), recalledBefore(since, question, env, fetcher, wait)]);
     const seen = new Set(recent.map((talk) => talk.id));
-    return { rules: notes.rules, facts: notes.facts, recent, recalled: recalled.filter((talk) => !seen.has(talk.id)) };
+    return { rules: notes.rules, facts: notes.facts, recent, recalled: recalled.filter((talk) => !seen.has(talk.id) && !present.has(normal(talk.said))) };
   } catch {
     return NOTHING();
   }
@@ -256,8 +270,8 @@ export function formatMemory(memory, zone) {
   if (memory.rules.length) parts.push(`His rules for you:\n${memory.rules.map((note) => `[${note.id}] ${note.text}`).join('\n')}`);
   if (memory.facts.length) parts.push(`Things he asked you to remember:\n${memory.facts.map((note) => `[${note.id}] ${note.text}`).join('\n')}`);
   const recent = talkLines(memory.recent, place, MAX_RECENT_CHARS);
-  if (recent.length) parts.push(`Your last talks with him before this one, oldest first:\n${recent.join('\n')}`);
+  if (recent.length) parts.push(`Your latest talks with him that are not in this conversation, oldest first:\n${recent.join('\n')}`);
   const recalled = talkLines(memory.recalled, place, MAX_RECALLED_CHARS);
-  if (recalled.length) parts.push(`Older talks that share words with what he just said:\n${recalled.join('\n')}`);
+  if (recalled.length) parts.push(`Earlier talks that share words with what he just said:\n${recalled.join('\n')}`);
   return parts.join('\n\n');
 }

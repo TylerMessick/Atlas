@@ -166,6 +166,11 @@ export function createConversation(deps: ConversationDeps): Conversation {
       if (!said) return;
       interrupt();
       const spoken = Boolean(options?.spoken);
+      // Speech he paused in the middle of is never dropped: it joins what he says next, and stands on its own before a typed turn.
+      if (carried && !spoken) {
+        history.push({ role: 'user', content: carried });
+        history.push({ role: 'assistant', content: '(He moved on before this was answered.)' });
+      }
       const user = spoken && carried ? `${carried} ${said}` : said;
       carried = '';
 
