@@ -228,6 +228,16 @@ export default function App() {
     }
   }, [addLog, convo, fail, player, stop]);
 
+  // A tap on a card reaches Atlas as a turn of its own, so it can answer out loud. Only while a call is live.
+  const act = useCallback(
+    (text: string) => {
+      if (phaseRef.current === 'idle') return;
+      addLog('info', text);
+      void convo.handleCommitted(text);
+    },
+    [addLog, convo],
+  );
+
   const toggle = useCallback(() => {
     if (phaseRef.current === 'idle') void start();
     else stop();
@@ -365,12 +375,12 @@ export default function App() {
       )}
 
       <main className="grid">
-        <Board cards={cards.filter((card) => card.side === 'left')} />
+        <Board cards={cards.filter((card) => card.side === 'left')} onAct={act} />
 
         <Core phase={phase} signals={signals} onToggle={toggle} partial={partial} caption={caption} />
 
         {view === 'atlas' ? (
-          <Board cards={cards.filter((card) => card.side === 'right')} hint="Graphics land here as you talk." />
+          <Board cards={cards.filter((card) => card.side === 'right')} hint="Graphics land here as you talk." onAct={act} />
         ) : (
           <div className="col side">
             {view === 'connections' && (

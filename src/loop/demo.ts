@@ -14,7 +14,23 @@ const SCRIPT: Array<[string, string]> = [
   ],
   [
     'Teach me containment, then quiz me.',
-    'Containment was the plan to stop Soviet influence from spreading, not to roll it back. Quick check on your screen. <visual>{"type":"quiz","title":"Containment","question":"Who laid out containment in the 1946 Long Telegram?","options":["Dean Acheson","George Kennan","George Marshall"],"answer":1,"why":"Kennan sent it from Moscow in February 1946."}</visual>',
+    'Containment was the plan to stop Soviet influence from spreading, not to roll it back. <visual>{"type":"quiz","title":"Containment","questions":[{"question":"Who laid out containment in the 1946 Long Telegram?","options":["Dean Acheson","George Kennan","George Marshall"],"answer":1,"why":"Kennan sent it from Moscow in February 1946."},{"question":"What did containment aim to do to Soviet influence?","options":["Roll it back","Stop it spreading","Ignore it"],"answer":1,"why":"It meant holding the line, not rolling it back."},{"question":"Which 1947 doctrine pledged aid to countries resisting communism?","options":["Truman Doctrine","Monroe Doctrine","Nixon Doctrine"],"answer":0,"why":"Truman announced it in March 1947, for Greece and Turkey."}]}</visual>',
+  ],
+  [
+    'Give me fifty minutes for the problem set.',
+    'Fifty minutes, starting now. <visual>{"type":"timer","title":"Problem set","minutes":50}</visual>',
+  ],
+  [
+    'Drill me on a few French verbs.',
+    'Three to start. Tap to turn each one over. <visual>{"type":"flashcards","title":"French verbs","cards":[{"front":"aller","back":"to go"},{"front":"venir","back":"to come"},{"front":"pouvoir","back":"to be able to"}]}</visual>',
+  ],
+  [
+    'I am twelve days into a thirty day push-up streak.',
+    'Eighteen to go. You are two fifths of the way. <visual>{"type":"progress","title":"Push-up streak","value":12,"target":30,"unit":"days"}</visual>',
+  ],
+  [
+    'Should I lift or run tomorrow morning?',
+    'Your call. Both fit before class. <visual>{"type":"choices","title":"Tomorrow morning","prompt":"Which one?","options":["Lift","Run","Both, short"]}</visual>',
   ],
   [
     'Compare running before class against after dinner.',
@@ -71,7 +87,8 @@ export function demoEars(handlers: EarsHandlers, isBusy: () => boolean): Ears {
 
 export async function demoReply(messages: Msg[], onDelta: (t: string) => void, signal: AbortSignal): Promise<string> {
   const asked = messages[messages.length - 1]?.content ?? '';
-  const reply = (SCRIPT.find(([q]) => q === asked) ?? SCRIPT[0])[1];
+  // A tap on a card arrives as a turn that starts with (screen); the demo has one stock answer for those.
+  const reply = asked.startsWith('(screen)') ? 'Great job. Say the word for a harder set.' : (SCRIPT.find(([q]) => q === asked) ?? SCRIPT[0])[1];
   await wait(90 + Math.random() * 100, signal);
   let full = '';
   for (const word of reply.split(' ')) {

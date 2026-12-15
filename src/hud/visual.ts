@@ -1,3 +1,10 @@
+export interface Question {
+  question: string;
+  options: string[];
+  answer: number;
+  why?: string;
+}
+
 /** One graphic on the dashboard, as the brain describes it. */
 export type Visual =
   | { type: 'timeline'; title: string; steps: Array<{ time?: string; label: string }> }
@@ -6,7 +13,12 @@ export type Visual =
   | { type: 'stats'; title: string; stats: Array<{ value: string; label: string }> }
   | { type: 'bars'; title: string; unit?: string; bars: Array<{ label: string; value: number }> }
   | { type: 'note'; title: string; body: string; example?: string }
-  | { type: 'quiz'; title: string; question: string; options: string[]; answer: number; why?: string }
+  | { type: 'quiz'; title: string; questions: Question[] }
+  | { type: 'choices'; title: string; prompt?: string; options: string[] }
+  | { type: 'flashcards'; title: string; cards: Array<{ front: string; back: string }> }
+  | { type: 'progress'; title: string; value: number; target: number; unit?: string }
+  | { type: 'timer'; title: string; minutes: number }
+  | { type: 'proscons'; title: string; pros: string[]; cons: string[] }
   | { type: 'clear' };
 
 export type Drawn = Exclude<Visual, { type: 'clear' }>;
@@ -25,6 +37,11 @@ const DEFAULT_TITLE: Record<Drawn['type'], string> = {
   bars: 'Chart',
   note: 'Note',
   quiz: 'Quiz',
+  choices: 'Your call',
+  flashcards: 'Flashcards',
+  progress: 'Progress',
+  timer: 'Timer',
+  proscons: 'For and against',
 };
 
 /** Text or a number becomes clipped text; anything else, or nothing, becomes ''. */
@@ -37,6 +54,21 @@ function text(value: unknown, max: number): string {
 const array = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 const record = (value: unknown): Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+
+function question(raw: unknown): Question | null {
+  const q = record(raw);
+  const asked = text(q.question, 200);
+  const options = array(q.options)
+    .map((o) => text(o, 90))
+    .slice(0, 4);
+  const answer = q.answer;
+  if (!asked || options.length < 2 || options.some((o) => !o)) return null;
+  if (typeof answer !== 'number' || !Number.isInteger(answer) || answer < 0 || answer >= options.length) return null;
+  const why = text(q.why, 200);
+  return why ? { question: asked, options, answer, why } : { question: asked, options, answer };
+}
+
+const amount = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 
 /**
  * Turns the brain's JSON into a graphic the board can draw, or null. The brain
@@ -113,15 +145,49 @@ export function parseVisual(raw: string): Visual | null {
       return example ? { type, title, body, example } : { type, title, body };
     }
     case 'quiz': {
-      const question = text(v.question, 200);
+      // One question on its own is accepted as a set of one.
+      const questions = (Array.isArray(v.questions) ? v.questions : [v])
+        .map(question)
+        .filter((q): q is Question => q !== null)
+        .slice(0, 8);
+      return questions.length ? { type, title, questions } : null;
+    }
+    case 'choices': {
       const options = array(v.options)
-        .map((o) => text(o, 90))
-        .slice(0, 4);
-      const answer = v.answer;
-      if (!question || options.length < 2 || options.some((o) => !o)) return null;
-      if (typeof answer !== 'number' || !Number.isInteger(answer) || answer < 0 || answer >= options.length) return null;
-      const why = text(v.why, 200);
-      return why ? { type, title, question, options, answer, why } : { type, title, question, options, answer };
+        .map((o) => text(o, 60))
+        .filter(Boolean)
+        .slice(0, 5);
+      if (options.length < 2) return null;
+      const prompt = text(v.prompt, 160);
+      return prompt ? { type, title, prompt, options } : { type, title, options };
+    }
+    case 'flashcards': {
+      const cards = array(v.cards)
+        .map((c) => ({ front: text(record(c).front, 120), back: text(record(c).back, 200) }))
+        .filter((c) => c.front && c.back)
+        .slice(0, 12);
+      return cards.length ? { type, title, cards } : null;
+    }
+    case 'progress': {
+      const { value, target } = v;
+      if (!amount(value) || !amount(target) || value < 0 || target <= 0) return null;
+      const unit = text(v.unit, 12);
+      return unit ? { type, title, value, target, unit } : { type, title, value, target };
+    }
+    case 'timer': {
+      const minutes = v.minutes;
+      if (!amount(minutes) || minutes < 0.5 || minutes > 180) return null;
+      return { type, title, minutes };
+    }
+    case 'proscons': {
+      const side = (items: unknown) =>
+        array(items)
+          .map((item) => text(item, 90))
+          .filter(Boolean)
+          .slice(0, 5);
+      const pros = side(v.pros);
+      const cons = side(v.cons);
+      return pros.length && cons.length ? { type, title, pros, cons } : null;
     }
     default:
       return null;

@@ -55,15 +55,55 @@ test('reads a note', () => {
   });
 });
 
-test('reads a quiz', () => {
-  expect(parseVisual('{"type":"quiz","title":"Check","question":"Capital of France?","options":["Lyon","Paris"],"answer":1,"why":"Seat of government."}')).toEqual({
+test('reads a quiz set, and a single question as a set of one', () => {
+  const q = { question: 'Capital of France?', options: ['Lyon', 'Paris'], answer: 1, why: 'Seat of government.' };
+  expect(parseVisual(JSON.stringify({ type: 'quiz', title: 'Check', questions: [q, { question: 'Bad', options: ['a'], answer: 0 }] }))).toEqual({
     type: 'quiz',
     title: 'Check',
-    question: 'Capital of France?',
-    options: ['Lyon', 'Paris'],
-    answer: 1,
-    why: 'Seat of government.',
+    questions: [q],
   });
+  expect(parseVisual(JSON.stringify({ type: 'quiz', title: 'Check', ...q }))).toEqual({ type: 'quiz', title: 'Check', questions: [q] });
+});
+
+test('reads choices, flashcards, progress, a timer and for-and-against', () => {
+  expect(parseVisual('{"type":"choices","title":"First","prompt":"Which one?","options":["Trail app","Habit tracker"]}')).toEqual({
+    type: 'choices',
+    title: 'First',
+    prompt: 'Which one?',
+    options: ['Trail app', 'Habit tracker'],
+  });
+  expect(parseVisual('{"type":"flashcards","title":"Verbs","cards":[{"front":"aller","back":"to go"},{"front":"","back":"x"}]}')).toEqual({
+    type: 'flashcards',
+    title: 'Verbs',
+    cards: [{ front: 'aller', back: 'to go' }],
+  });
+  expect(parseVisual('{"type":"progress","title":"Streak","value":12,"target":30,"unit":"days"}')).toEqual({
+    type: 'progress',
+    title: 'Streak',
+    value: 12,
+    target: 30,
+    unit: 'days',
+  });
+  expect(parseVisual('{"type":"timer","title":"Problem set","minutes":50}')).toEqual({ type: 'timer', title: 'Problem set', minutes: 50 });
+  expect(parseVisual('{"type":"proscons","title":"Run early","pros":["Fresh"],"cons":["Early night"]}')).toEqual({
+    type: 'proscons',
+    title: 'Run early',
+    pros: ['Fresh'],
+    cons: ['Early night'],
+  });
+});
+
+test('refuses the new kinds when they have nothing usable in them', () => {
+  for (const raw of [
+    '{"type":"choices","title":"x","options":["only one"]}',
+    '{"type":"flashcards","title":"x","cards":[]}',
+    '{"type":"progress","title":"x","value":3,"target":0}',
+    '{"type":"timer","title":"x","minutes":0}',
+    '{"type":"timer","title":"x","minutes":"ten"}',
+    '{"type":"proscons","title":"x","pros":["a"],"cons":[]}',
+  ]) {
+    expect(parseVisual(raw)).toBeNull();
+  }
 });
 
 test('refuses a quiz whose answer is not one of its options', () => {

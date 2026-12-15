@@ -971,6 +971,159 @@ select {
   color: var(--dim);
 }
 
+.g-quiz .count,
+.g-flash .count {
+  font-size: 12.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+.g-quiz .score {
+  font-size: 15px;
+  color: var(--dim);
+}
+
+.g-quiz .score b {
+  font: 700 34px/1 var(--display);
+  color: var(--bright);
+  margin-right: 6px;
+}
+
+.g-quiz button.next,
+.g-flash button.next {
+  all: unset;
+  box-sizing: border-box;
+  align-self: flex-start;
+  margin-top: 8px;
+  padding: 5px 14px;
+  border: 1px solid var(--blue);
+  font-size: 14px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.g-flash {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.g-flash .face {
+  all: unset;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 84px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  border: 1px solid var(--line);
+  background: rgba(40, 110, 190, 0.14);
+  font-size: 21px;
+  text-align: center;
+  cursor: pointer;
+  animation: rise 0.3s ease-out both;
+}
+
+.g-flash .face.back {
+  border-color: #5fe0a0;
+  color: #b9ffd9;
+}
+
+.g-sides {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+.g-sides h3 {
+  margin: 0 0 4px;
+  font: 600 12.5px var(--display);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #5fe0a0;
+}
+
+.g-sides .cons h3 {
+  color: var(--warn);
+}
+
+.g-sides ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 15px;
+}
+
+.g-sides li {
+  padding-left: 10px;
+  border-left: 2px solid var(--line);
+  animation: rise 0.4s ease-out both;
+}
+
+.g-progress p {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 15px;
+  color: var(--dim);
+}
+
+.g-progress b {
+  font: 700 34px/1 var(--display);
+  color: var(--bright);
+}
+
+.g-progress p span {
+  margin-left: auto;
+  font: 600 17px var(--display);
+  color: var(--bright);
+}
+
+.g-progress .track,
+.g-timer .track {
+  display: block;
+  height: 10px;
+  margin-top: 8px;
+  padding: 1px;
+  border: 1px solid var(--line);
+}
+
+.g-progress .fill,
+.g-timer .fill {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #2f7fd0, #cfeaff);
+  transform-origin: left;
+  animation: grow-x 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.g-timer p {
+  font: 700 46px/1 var(--display);
+  letter-spacing: 0.04em;
+  color: var(--bright);
+  text-shadow: 0 0 14px rgba(110, 190, 255, 0.55);
+}
+
+.g-timer p.up {
+  color: var(--warn);
+}
+
+.g-timer .fill {
+  transition: width 0.3s linear;
+}
+
+.g-timer .row {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+
 /* Connections, cost and system share the right-hand column. */
 .conn-list {
   margin: 0;
