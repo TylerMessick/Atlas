@@ -1128,6 +1128,26 @@ select {
   flex: 0 0 auto;
 }
 
+.music .now {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.music .now > div {
+  min-width: 0;
+}
+
+.music .cover {
+  flex: 0 0 auto;
+  width: 64px;
+  height: 64px;
+  object-fit: cover;
+  border: 1px solid var(--line);
+  box-shadow: 0 0 14px rgba(77, 163, 255, 0.28);
+}
+
 .music .artist,
 .music .times {
   font-size: 14px;

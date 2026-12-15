@@ -109,6 +109,15 @@ export async function accessToken(env = process.env, fetcher = fetch, now = Date
   return cached.token;
 }
 
+/** The cover to show on a small card: the smallest picture that is still sharp there, else the largest on offer. */
+function coverOf(item) {
+  const images = (item.album?.images ?? item.images ?? [])
+    .filter((image) => typeof image?.url === 'string' && image.url.startsWith('https://'))
+    .sort((a, b) => (Number(a.width) || 0) - (Number(b.width) || 0));
+  const pick = images.find((image) => (Number(image.width) || 0) >= 200) ?? images.at(-1);
+  return pick ? pick.url : '';
+}
+
 export async function nowPlaying(token, fetcher = fetch) {
   const response = await fetcher('https://api.spotify.com/v1/me/player', { headers: { authorization: `Bearer ${token}` } });
   if (response.status === 204 || !response.ok) return null;
@@ -117,6 +126,7 @@ export async function nowPlaying(token, fetcher = fetch) {
   if (!item) return null;
   return {
     title: String(item.name ?? ''),
+    art: coverOf(item),
     artist: (item.artists ?? [])
       .map((artist) => artist?.name)
       .filter(Boolean)

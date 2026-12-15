@@ -42,8 +42,11 @@ export interface ConversationDeps {
 
 export interface Conversation {
   handlePartial(text: string): void;
-  /** One thing he said, or typed. A silent turn is answered in text only. */
-  handleCommitted(text: string, options?: { silent?: boolean }): Promise<void>;
+  /**
+   * One thing he said, typed or tapped. A silent turn is answered in text only.
+   * A spoken turn that follows closely on the last spoken one is joined to it.
+   */
+  handleCommitted(text: string, options?: { silent?: boolean; spoken?: boolean }): Promise<void>;
   stop(): void;
 }
 
@@ -51,14 +54,20 @@ export interface Conversation {
 const HISTORY_SENT = 20;
 // A single stray word is usually Atlas hearing itself or a cough; two words is him talking.
 const WORDS_TO_INTERRUPT = 2;
+// He paused mid-thought and carried on: speech that resumes this soon after a sentence was handed over is the rest of it.
+const CONTINUES_WITHIN_MS = 2500;
 
 interface ActiveTurn {
   user: string;
+  /** His words as they sit in the conversation, so they can be taken back out if he turns out not to be finished. */
+  message: Msg;
   /** The words to speak, without any graphic. */
   reply: string;
   /** The blocks that came after the words, as written, so the brain sees them again next turn. */
   blocks: string[];
   silent: boolean;
+  /** He said it out loud, as opposed to typing it or tapping a card. */
+  spoken: boolean;
   heardAt: number;
   firstTokenMs: number | null;
   firstAudioMs: number | null;
@@ -78,6 +87,8 @@ export function createConversation(deps: ConversationDeps): Conversation {
   const history: Msg[] = [];
   const heardDelay = deps.heardDelayMs ?? 0;
   let active: ActiveTurn | null = null;
+  /** The first part of a sentence he is still in the middle of, waiting for the rest. */
+  let carried = '';
 
   const speech = createSpeechQueue({
     fetchAudio: deps.fetchAudio,
@@ -114,12 +125,22 @@ export function createConversation(deps: ConversationDeps): Conversation {
     deps.onState('listening');
   }
 
-  function interrupt() {
+  function interrupt(byHim = true) {
     const turn = active;
     if (!turn) return;
     turn.interrupted = true;
     turn.controller.abort();
     speech.stop();
+    if (byHim && turn.spoken && deps.now() - turn.heardAt <= CONTINUES_WITHIN_MS) {
+      // He was not finished. Take that half back out of the conversation and hold it for the rest,
+      // so the brain answers the whole sentence once instead of each half separately.
+      active = null;
+      const at = history.lastIndexOf(turn.message);
+      if (at !== -1) history.splice(at, 1);
+      carried = turn.user;
+      deps.onState('listening');
+      return;
+    }
     finish(turn);
   }
 
@@ -129,16 +150,22 @@ export function createConversation(deps: ConversationDeps): Conversation {
     },
 
     async handleCommitted(text, options) {
-      const user = text.trim();
-      if (!user) return;
+      const said = text.trim();
+      if (!said) return;
       interrupt();
+      const spoken = Boolean(options?.spoken);
+      const user = spoken && carried ? `${carried} ${said}` : said;
+      carried = '';
 
-      history.push({ role: 'user', content: user });
+      const message: Msg = { role: 'user', content: user };
+      history.push(message);
       const turn: ActiveTurn = {
         user,
+        message,
         reply: '',
         blocks: [],
         silent: Boolean(options?.silent),
+        spoken,
         heardAt: deps.now(),
         firstTokenMs: null,
         firstAudioMs: null,
@@ -193,7 +220,8 @@ export function createConversation(deps: ConversationDeps): Conversation {
     },
 
     stop() {
-      interrupt();
+      interrupt(false);
+      carried = '';
     },
   };
 }

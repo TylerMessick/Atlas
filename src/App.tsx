@@ -226,9 +226,10 @@ export default function App() {
         setPartial('');
         if (!text.trim()) return;
         addLog('heard', text.trim());
-        void convo.handleCommitted(text);
+        void convo.handleCommitted(text, { spoken: true });
       },
       onError: fail,
+      onNote: (text) => addLog('info', text),
       onClosed() {
         addLog('warn', 'Ears disconnected. Tap the globe to reconnect.');
         stop();

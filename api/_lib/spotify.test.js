@@ -52,7 +52,7 @@ test('reads what is playing, or nothing', async () => {
   const playing = vi.fn(async () =>
     Response.json({ is_playing: true, progress_ms: 30000, device: { name: 'iPhone' }, item: { name: 'Song', duration_ms: 200000, artists: [{ name: 'A' }, { name: 'B' }], album: { name: 'Album' } } }),
   );
-  expect(await nowPlaying('tok', playing)).toEqual({ title: 'Song', artist: 'A, B', album: 'Album', isPlaying: true, progressMs: 30000, durationMs: 200000, device: 'iPhone' });
+  expect(await nowPlaying('tok', playing)).toEqual({ title: 'Song', artist: 'A, B', album: 'Album', art: '', isPlaying: true, progressMs: 30000, durationMs: 200000, device: 'iPhone' });
   expect(await nowPlaying('tok', vi.fn(async () => new Response(null, { status: 204 })))).toBeNull();
 });
 
@@ -73,4 +73,25 @@ test('says why a sign-in did not finish: Spotify refused it, or it could not be 
     String(url).includes('accounts.spotify.com') ? Response.json({ access_token: 'a', refresh_token: 'r' }) : new Response(null, { status: 401 }),
   );
   expect(await finishSignIn('code', signInEnv, unsaved)).toEqual({ ok: false, why: 'store:401' });
+});
+
+const withImages = (images, extra = {}) =>
+  vi.fn(async () => Response.json({ is_playing: true, item: { name: 'Song', duration_ms: 1, artists: [], album: { name: 'Album', images }, ...extra } }));
+
+test('what is playing comes with its cover, at a size that suits a small card', async () => {
+  const images = [
+    { url: 'https://i.scdn.co/image/big', width: 640 },
+    { url: 'https://i.scdn.co/image/mid', width: 300 },
+    { url: 'https://i.scdn.co/image/tiny', width: 64 },
+  ];
+  expect((await nowPlaying('tok', withImages(images))).art).toBe('https://i.scdn.co/image/mid');
+  // Only a tiny one on offer: take the largest there is.
+  expect((await nowPlaying('tok', withImages([images[2]]))).art).toBe('https://i.scdn.co/image/tiny');
+});
+
+test('a podcast episode uses its own picture, and anything that is not a secure address is left out', async () => {
+  const episode = vi.fn(async () => Response.json({ is_playing: true, item: { name: 'Episode', duration_ms: 1, images: [{ url: 'https://i.scdn.co/image/show', width: 300 }] } }));
+  expect((await nowPlaying('tok', episode)).art).toBe('https://i.scdn.co/image/show');
+  expect((await nowPlaying('tok', withImages([{ url: 'http://i.scdn.co/image/plain', width: 300 }]))).art).toBe('');
+  expect((await nowPlaying('tok', withImages([{ url: 'javascript:alert(1)', width: 300 }]))).art).toBe('');
 });

@@ -337,3 +337,76 @@ test('stop silences Atlas and aborts the reply', async () => {
   expect(h.replies[0].signal.aborted).toBe(true);
   expect(h.events).toContain('cut:Start with the reading for tomorrow.');
 });
+
+test('speech that carries on after a short pause is answered as one thought', async () => {
+  const h = harness();
+  void h.convo.handleCommitted("What's on my calendar", { spoken: true });
+  await tick();
+  h.replies[0].say('You have nothing ');
+  h.advance(1500);
+  h.convo.handlePartial('tomorrow after');
+  expect(h.replies[0].signal.aborted).toBe(true);
+  void h.convo.handleCommitted('tomorrow after practice', { spoken: true });
+  await tick();
+
+  expect(h.sent[1]).toEqual([{ role: 'user', content: "What's on my calendar tomorrow after practice" }]);
+  // The cut-off half is not reported as a turn of its own.
+  expect(h.turns).toEqual([]);
+
+  h.replies[1].say('Two things.');
+  h.replies[1].finish();
+  await tick();
+  h.audio.at(-1)!.arrive();
+  await tick();
+  h.clips.at(-1)!.end();
+  await tick();
+  expect(h.turns.map((turn) => turn.user)).toEqual(["What's on my calendar tomorrow after practice"]);
+});
+
+test('a second sentence that arrives without a partial first is joined the same way', async () => {
+  const h = harness();
+  void h.convo.handleCommitted('Log two bottles of water', { spoken: true });
+  await tick();
+  h.advance(900);
+  void h.convo.handleCommitted('and a protein shake', { spoken: true });
+  await tick();
+  expect(h.sent[1]).toEqual([{ role: 'user', content: 'Log two bottles of water and a protein shake' }]);
+});
+
+test('talking over an answer that is well under way is a new turn, not a continuation', async () => {
+  const h = harness();
+  void h.convo.handleCommitted('Plan my night', { spoken: true });
+  await tick();
+  h.replies[0].say('Start with the reading for tomorrow. ');
+  h.audio.at(-1)!.arrive();
+  await tick();
+  h.advance(6000);
+  h.convo.handlePartial('actually skip that');
+  void h.convo.handleCommitted('Actually skip that', { spoken: true });
+  await tick();
+  expect(h.sent[1].map((m) => m.role)).toEqual(['user', 'assistant', 'user']);
+  expect(h.sent[1][2].content).toBe('Actually skip that');
+  expect(h.turns[0]).toMatchObject({ user: 'Plan my night', interrupted: true });
+});
+
+test('a tap or a typed line is never joined onto what he said', async () => {
+  const h = harness();
+  void h.convo.handleCommitted('(screen) The timer "Reading" finished.');
+  await tick();
+  h.advance(500);
+  void h.convo.handleCommitted('Start the next one', { spoken: true });
+  await tick();
+  expect(h.sent[1].at(-1)).toEqual({ role: 'user', content: 'Start the next one' });
+  expect(h.sent[1][0].content).toBe('(screen) The timer "Reading" finished.');
+});
+
+test('stopping the call never carries half a sentence into the next one', async () => {
+  const h = harness();
+  void h.convo.handleCommitted('Remind me to', { spoken: true });
+  await tick();
+  h.advance(400);
+  h.convo.stop();
+  void h.convo.handleCommitted('What time is it', { spoken: true });
+  await tick();
+  expect(h.sent[1].at(-1)).toEqual({ role: 'user', content: 'What time is it' });
+});

@@ -6,6 +6,8 @@ interface Playing {
   title: string;
   artist: string;
   album: string;
+  /** Address of the cover picture, or '' when Spotify has none. */
+  art?: string;
   isPlaying: boolean;
   progressMs: number;
   durationMs: number;
@@ -54,8 +56,13 @@ export function Music({ active, refreshKey, onError }: { active: boolean; refres
 
   return (
     <Panel title="Now playing" className="card music">
-      <p className="g-note">{playing.title}</p>
-      <p className="artist">{playing.artist}</p>
+      <div className="now">
+        {playing.art && <img className="cover" src={playing.art} alt={playing.album ? `Cover of ${playing.album}` : ''} width={64} height={64} referrerPolicy="no-referrer" />}
+        <div>
+          <p className="g-note">{playing.title}</p>
+          <p className="artist">{playing.artist}</p>
+        </div>
+      </div>
       <span className="track">
         <span className="fill" style={{ width: `${playing.durationMs ? (playing.progressMs / playing.durationMs) * 100 : 0}%` }} />
       </span>
