@@ -6,6 +6,10 @@ The browser runs the call: ElevenLabs Scribe hears you, Claude Haiku answers,
 and each sentence is spoken as soon as it is written. Speaking over Atlas
 stops it.
 
+Claude Haiku answers by default. A turn goes to Claude Sonnet when you ask for
+depth ("go deeper", "walk me through") or when Haiku replies with `<deeper/>` to
+hand it over; the server makes that switch, the page never sees it.
+
 After its spoken reply the brain may add one graphic as `<visual>{json}</visual>`.
 The page keeps it out of the speech and draws it on the board: a timeline,
 checklist, comparison, numbers, bars, a note or a quiz question.

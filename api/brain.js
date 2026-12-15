@@ -1,10 +1,72 @@
 import { checkPasscode } from './_lib/auth.js';
-import { json, readJson, upstreamError } from './_lib/http.js';
 import { cleanConnections } from './_lib/connections.js';
-import { BRAIN_MODEL, MAX_REPLY_TOKENS, MAX_REPLY_TOKENS_WITH_TOOLS, MCP_BETA, buildSystemPrompt, cleanMessages } from './_lib/prompt.js';
+import { json, readJson, upstreamError } from './_lib/http.js';
+import { BRAIN_MODEL, DEEP_MODEL, MCP_BETA, buildSystemPrompt, cleanMessages, replyTokens } from './_lib/prompt.js';
+import { routed, wantsDepth } from './_lib/route.js';
 import { createSseTextParser } from './_lib/sse.js';
 
-/** POST {messages, connections?} -> the reply as a plain text stream, one piece per model delta. */
+/** One streamed call to the model: the quick one by default, the stronger one for the 'deep' tier. */
+function ask(key, tier, messages, connections, signal) {
+  const headers = { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' };
+  const payload = {
+    model: tier === 'deep' ? DEEP_MODEL : BRAIN_MODEL,
+    max_tokens: replyTokens(tier, connections.length > 0),
+    system: buildSystemPrompt(connections, tier),
+    messages,
+    stream: true,
+  };
+  if (connections.length > 0) {
+    // The model provider connects to each MCP server itself and runs the tool calls inside this one request.
+    headers['anthropic-beta'] = MCP_BETA;
+    payload.mcp_servers = connections.map((c) => ({
+      type: 'url',
+      name: c.name,
+      url: c.url,
+      ...(c.token ? { authorization_token: c.token } : {}),
+    }));
+    payload.tools = connections.map((c) => ({ type: 'mcp_toolset', mcp_server_name: c.name }));
+  }
+  return fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers, body: JSON.stringify(payload), signal });
+}
+
+/** The reply text of a streamed model response, piece by piece. */
+async function* textPieces(response) {
+  const reader = response.body.getReader();
+  const parser = createSseTextParser();
+  const decoder = new TextDecoder();
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      yield* parser.feed(decoder.decode(value, { stream: true }));
+    }
+  } finally {
+    reader.cancel().catch(() => {});
+  }
+}
+
+function toStream(pieces) {
+  const encoder = new TextEncoder();
+  return new ReadableStream({
+    async pull(controller) {
+      try {
+        const { done, value } = await pieces.next();
+        if (done) controller.close();
+        else controller.enqueue(encoder.encode(value));
+      } catch (error) {
+        controller.error(error);
+      }
+    },
+    cancel() {
+      return pieces.return?.();
+    },
+  });
+}
+
+/**
+ * POST {messages, connections?} -> the reply as a plain text stream. The quick
+ * model answers unless he asks for depth or it hands the turn over.
+ */
 export default {
   async fetch(request) {
     const denied = checkPasscode(request);
@@ -19,66 +81,21 @@ export default {
     const connections = cleanConnections(body?.connections);
     if (!connections) return json(400, { error: 'Connections are not valid' });
 
-    const headers = { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' };
-    const payload = {
-      model: BRAIN_MODEL,
-      max_tokens: MAX_REPLY_TOKENS,
-      system: buildSystemPrompt(connections),
-      messages,
-      stream: true,
-    };
-    if (connections.length > 0) {
-      // The model provider connects to each MCP server itself and runs the tool calls inside this one request.
-      headers['anthropic-beta'] = MCP_BETA;
-      payload.max_tokens = MAX_REPLY_TOKENS_WITH_TOOLS;
-      payload.mcp_servers = connections.map((c) => ({
-        type: 'url',
-        name: c.name,
-        url: c.url,
-        ...(c.token ? { authorization_token: c.token } : {}),
-      }));
-      payload.tools = connections.map((c) => ({ type: 'mcp_toolset', mcp_server_name: c.name }));
-    }
-
-    const upstream = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(payload),
-      signal: request.signal,
-    });
+    const tier = wantsDepth(messages[messages.length - 1].content) ? 'deep' : 'quick';
+    const upstream = await ask(key, tier, messages, connections, request.signal);
     if (!upstream.ok || !upstream.body) return upstreamError(upstream, 'Claude');
 
-    const reader = upstream.body.getReader();
-    const parser = createSseTextParser();
-    const decoder = new TextDecoder();
-    const encoder = new TextEncoder();
-    const text = new ReadableStream({
-      async pull(controller) {
-        try {
-          // Keep reading until there is text to hand over: a pull that
-          // enqueues nothing is not called again and the reply would stall.
-          for (;;) {
-            const { done, value } = await reader.read();
-            if (done) {
-              controller.close();
-              return;
-            }
-            const pieces = parser.feed(decoder.decode(value, { stream: true }));
-            if (pieces.length > 0) {
-              for (const piece of pieces) controller.enqueue(encoder.encode(piece));
-              return;
-            }
-          }
-        } catch (error) {
-          controller.error(error);
-        }
-      },
-      cancel() {
-        return reader.cancel();
-      },
-    });
+    const first = textPieces(upstream);
+    const pieces =
+      tier === 'deep'
+        ? first
+        : routed(first, async function* deeper() {
+            const stronger = await ask(key, 'deep', messages, connections, request.signal);
+            if (!stronger.ok || !stronger.body) throw new Error('The deeper answer could not be reached');
+            yield* textPieces(stronger);
+          });
 
-    return new Response(text, {
+    return new Response(toStream(pieces), {
       headers: {
         'content-type': 'text/plain; charset=utf-8',
         'cache-control': 'no-store',

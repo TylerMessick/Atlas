@@ -93,6 +93,41 @@ test('brain streams the model text back even when the first upstream chunk has n
   expect(sent.system).toContain('Atlas');
 });
 
+const modelOf = (init) => JSON.parse(init.body).model;
+
+test('brain sends a turn that asks for depth straight to the stronger model', async () => {
+  configure({ ANTHROPIC_API_KEY: 'k' });
+  const outbound = provider(() => new Response(chunked([sseDelta('Start in 1946.')]), { status: 200 }));
+  const res = await brain.fetch(call('/api/brain', { body: { messages: [{ role: 'user', content: 'Walk me through containment.' }] } }));
+  expect(await res.text()).toBe('Start in 1946.');
+  expect(outbound).toHaveBeenCalledTimes(1);
+  const sent = JSON.parse(outbound.mock.calls[0][1].body);
+  expect(sent.model).toBe('claude-sonnet-5-5');
+  expect(sent.max_tokens).toBe(1200);
+  expect(sent.system).toContain('deeper pass');
+});
+
+test('brain hands the turn to the stronger model when the quick one asks for it', async () => {
+  configure({ ANTHROPIC_API_KEY: 'k' });
+  const outbound = provider((url, init) =>
+    modelOf(init) === 'claude-haiku-5-5'
+      ? new Response(chunked([sseDelta('<deep'), sseDelta('er/>')]), { status: 200 })
+      : new Response(chunked([sseDelta('Here is '), sseDelta('the plan.')]), { status: 200 }),
+  );
+  const res = await brain.fetch(call('/api/brain', { body: { messages: [{ role: 'user', content: 'Should I branch MI or ADA?' }] } }));
+  expect(await res.text()).toBe('Here is the plan.');
+  expect(outbound.mock.calls.map(([, init]) => modelOf(init))).toEqual(['claude-haiku-5-5', 'claude-sonnet-5-5']);
+});
+
+test('brain keeps an ordinary turn on the quick model', async () => {
+  configure({ ANTHROPIC_API_KEY: 'k' });
+  const outbound = provider(() => new Response(chunked([sseDelta('Seven thirty.')]), { status: 200 }));
+  const res = await brain.fetch(call('/api/brain', { body: { messages: [{ role: 'user', content: 'When do I start?' }] } }));
+  expect(await res.text()).toBe('Seven thirty.');
+  expect(outbound.mock.calls.map(([, init]) => modelOf(init))).toEqual(['claude-haiku-5-5']);
+  expect(JSON.parse(outbound.mock.calls[0][1].body).system).toContain('<deeper/>');
+});
+
 test('brain hands his connections to the model as MCP servers', async () => {
   configure({ ANTHROPIC_API_KEY: 'k' });
   const outbound = provider(() => new Response(chunked([sseDelta('Checking.')]), { status: 200 }));
