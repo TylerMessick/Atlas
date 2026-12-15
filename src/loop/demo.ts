@@ -88,7 +88,7 @@ export function demoEars(handlers: EarsHandlers, isBusy: () => boolean): Ears {
 export async function demoReply(messages: Msg[], onDelta: (t: string) => void, signal: AbortSignal): Promise<string> {
   const asked = messages[messages.length - 1]?.content ?? '';
   // A tap on a card arrives as a turn that starts with (screen); the demo has one stock answer for those.
-  const reply = asked.startsWith('(screen)') ? 'Great job. Say the word for a harder set.' : (SCRIPT.find(([q]) => q === asked) ?? SCRIPT[0])[1];
+  const reply = asked.startsWith('(screen)') ? 'Great job. Say the word for a harder set.' : (SCRIPT.find(([q]) => q === asked)?.[1] ?? 'This is the demo, so I only replay a script. With your keys in, I answer for real.');
   await wait(90 + Math.random() * 100, signal);
   let full = '';
   for (const word of reply.split(' ')) {

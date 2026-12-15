@@ -13,6 +13,8 @@ export interface Turn {
   /** Milliseconds from when he stopped talking to the first sound from Atlas. */
   firstAudioMs: number | null;
   interrupted: boolean;
+  /** Set when he typed the turn: it was answered in text and nothing was spoken. */
+  silent?: boolean;
 }
 
 export interface ConversationDeps {
@@ -38,7 +40,8 @@ export interface ConversationDeps {
 
 export interface Conversation {
   handlePartial(text: string): void;
-  handleCommitted(text: string): Promise<void>;
+  /** One thing he said, or typed. A silent turn is answered in text only. */
+  handleCommitted(text: string, options?: { silent?: boolean }): Promise<void>;
   stop(): void;
 }
 
@@ -53,6 +56,7 @@ interface ActiveTurn {
   reply: string;
   /** The blocks that came after the words, as written, so the brain sees them again next turn. */
   blocks: string[];
+  silent: boolean;
   heardAt: number;
   firstTokenMs: number | null;
   firstAudioMs: number | null;
@@ -103,6 +107,7 @@ export function createConversation(deps: ConversationDeps): Conversation {
       firstTokenMs: turn.firstTokenMs,
       firstAudioMs: turn.firstAudioMs,
       interrupted: turn.interrupted,
+      ...(turn.silent ? { silent: true } : {}),
     });
     deps.onState('listening');
   }
@@ -121,7 +126,7 @@ export function createConversation(deps: ConversationDeps): Conversation {
       if (active && wordCount(text) >= WORDS_TO_INTERRUPT) interrupt();
     },
 
-    async handleCommitted(text) {
+    async handleCommitted(text, options) {
       const user = text.trim();
       if (!user) return;
       interrupt();
@@ -131,6 +136,7 @@ export function createConversation(deps: ConversationDeps): Conversation {
         user,
         reply: '',
         blocks: [],
+        silent: Boolean(options?.silent),
         heardAt: deps.now(),
         firstTokenMs: null,
         firstAudioMs: null,
@@ -150,7 +156,7 @@ export function createConversation(deps: ConversationDeps): Conversation {
       const splitter = createReplySplitter(
         (spoken) => {
           turn.reply += spoken;
-          chunker.push(spoken);
+          if (!turn.silent) chunker.push(spoken);
         },
         (tag, json) => {
           turn.blocks.push(`<${tag}>${json}</${tag}>`);

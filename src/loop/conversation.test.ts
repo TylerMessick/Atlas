@@ -160,6 +160,27 @@ test('hands a log request to the page and keeps it out of the speech', async () 
   expect(logs).toEqual(['{"text":"Bench 185 x 5"}']);
 });
 
+test('a typed turn is answered in text only: nothing is spoken and the turn is marked silent', async () => {
+  const h = harness();
+  void h.convo.handleCommitted('What is due first?', { silent: true });
+  await tick();
+  h.replies[0].say('The reading. It is due first and it is the shortest.');
+  h.replies[0].finish();
+  await tick();
+  expect(h.audio).toHaveLength(0);
+  expect(h.turns).toEqual([
+    {
+      user: 'What is due first?',
+      reply: 'The reading. It is due first and it is the shortest.',
+      firstTokenMs: 0,
+      firstAudioMs: null,
+      interrupted: false,
+      silent: true,
+    },
+  ]);
+  expect(h.states()).toEqual(['thinking', 'listening']);
+});
+
 test('keeps the graphic in the history the brain sees on the next turn', async () => {
   const h = harness();
   void h.convo.handleCommitted('Plan my night');

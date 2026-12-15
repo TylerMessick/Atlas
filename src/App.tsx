@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiFetch, getPasscode, setPasscode } from './api';
 import { addConnection, loadConnections, removeConnection, saveConnections, type Connection } from './connections';
 import { Board } from './hud/Board';
+import { Chat, type ChatLine } from './hud/Chat';
 import { Meter, Panel } from './hud/charts';
 import { Connections, type Status } from './hud/Connections';
 import { Core, type Phase, type Signals } from './hud/Core';
@@ -73,6 +74,10 @@ export default function App() {
   const [liveSecs, setLiveSecs] = useState(0);
   const [now, setNow] = useState(Date.now());
   const [view, setView] = useState<View>('atlas');
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chat, setChat] = useState<ChatLine[]>([]);
+  const [chatWaiting, setChatWaiting] = useState(false);
+  const chatId = useRef(0);
   const [cards, setCards] = useState<Card[]>([]);
   const [connections, setConnections] = useState<Connection[]>(loadConnections);
   const [status, setStatus] = useState<Status | null>(null);
@@ -132,6 +137,15 @@ export default function App() {
         onState: (state) => setPhase((current) => (current === 'idle' ? current : state)),
         onTurn(turn) {
           setTurns((all) => [...all, turn]);
+          if (turn.silent) {
+            // A typed turn: the answer goes into the chat as text and nothing is spoken.
+            chatId.current += 1;
+            const line: ChatLine = { id: chatId.current, who: 'atlas', text: turn.reply || 'No answer came back.' };
+            setChat((all) => [...all.slice(-39), line]);
+            setChatWaiting(false);
+            if (turn.reply) addLog('atlas', turn.reply);
+            return;
+          }
           const tail = turn.interrupted ? ', interrupted' : '';
           addLog('turn', turn.firstAudioMs === null ? `No answer spoken${tail}` : `Answered in ${turn.firstAudioMs} ms${tail}`);
           if (turn.reply) addLog('atlas', turn.reply);
@@ -234,6 +248,20 @@ export default function App() {
       if (phaseRef.current === 'idle') return;
       addLog('info', text);
       void convo.handleCommitted(text);
+    },
+    [addLog, convo],
+  );
+
+  const sendTyped = useCallback(
+    (text: string) => {
+      const said = text.trim();
+      if (!said) return;
+      chatId.current += 1;
+      const line: ChatLine = { id: chatId.current, who: 'you', text: said };
+      setChat((all) => [...all.slice(-39), line]);
+      setChatWaiting(true);
+      addLog('heard', `Typed: ${said}`);
+      void convo.handleCommitted(said, { silent: true });
     },
     [addLog, convo],
   );
@@ -520,6 +548,8 @@ export default function App() {
           </div>
         )}
       </main>
+
+      {unlocked && <Chat open={chatOpen} lines={chat} waiting={chatWaiting} onToggle={() => setChatOpen((open) => !open)} onSend={sendTyped} />}
 
       {!unlocked && (
         <Gate

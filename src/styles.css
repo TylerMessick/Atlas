@@ -1124,6 +1124,97 @@ select {
   margin-top: 8px;
 }
 
+/* Typing: a small tab in the bottom-left corner that opens a text chat. */
+.chat-tab,
+.chat {
+  position: fixed;
+  left: 14px;
+  bottom: 14px;
+  z-index: 5;
+}
+
+.chat-tab {
+  padding: 7px 16px;
+  border-color: var(--blue);
+  background: rgba(8, 24, 44, 0.94);
+  color: var(--bright);
+  letter-spacing: 0.16em;
+}
+
+.chat {
+  width: min(380px, calc(100vw - 28px));
+  max-height: min(60vh, 460px);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  background: rgba(5, 14, 26, 0.97);
+  box-shadow: 0 0 30px rgba(40, 120, 220, 0.25);
+  animation: rise 0.25s ease-out both;
+}
+
+.chat header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 8px 6px 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.chat header button {
+  padding: 2px 8px;
+  font-size: 13px;
+}
+
+.chat ol {
+  flex: 1;
+  min-height: 90px;
+  margin: 0;
+  padding: 10px;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: auto;
+  font-size: 16px;
+  line-height: 1.3;
+  letter-spacing: 0.02em;
+  text-transform: none;
+}
+
+.chat li {
+  max-width: 88%;
+  padding: 6px 9px;
+  border: 1px solid var(--line-soft);
+  color: var(--bright);
+  overflow-wrap: anywhere;
+}
+
+.chat li.you {
+  align-self: flex-end;
+  border-color: var(--blue);
+  background: rgba(40, 110, 190, 0.2);
+}
+
+.chat li.empty,
+.chat li.waiting {
+  border: 0;
+  padding-left: 0;
+  color: var(--dim);
+}
+
+.chat form {
+  display: flex;
+  gap: 6px;
+  padding: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.chat form input {
+  flex: 1;
+  margin: 0;
+  font-size: 15px;
+}
+
 /* Connections, cost and system share the right-hand column. */
 .conn-list {
   margin: 0;
