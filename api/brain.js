@@ -34,10 +34,10 @@ function ask(key, tier, messages, connections, library, can, more, signal) {
   return fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers, body: JSON.stringify(payload), signal });
 }
 
-/** The reply text of a streamed model response, piece by piece. */
-async function* textPieces(response) {
+/** The reply text of a streamed model response, piece by piece. `seen` collects how it was built and why it stopped. */
+async function* textPieces(response, seen) {
   const reader = response.body.getReader();
-  const parser = createSseTextParser();
+  const parser = createSseTextParser(seen);
   const decoder = new TextDecoder();
   try {
     for (;;) {
@@ -48,6 +48,29 @@ async function* textPieces(response) {
   } finally {
     reader.cancel().catch(() => {});
   }
+}
+
+/**
+ * Passes a reply through; if it ends, or breaks, before a single word, asks
+ * once more with `again` and passes that through instead. The model sometimes
+ * comes back with nothing but tool activity, and to him that is Atlas going
+ * blank. A reply that breaks after it has started is left to fail in the open:
+ * half an answer followed by a different one would be worse.
+ */
+async function* orAgain(pieces, again, mark) {
+  let said = false;
+  try {
+    for await (const piece of pieces) {
+      if (piece.trim()) said = true;
+      yield piece;
+    }
+  } catch (error) {
+    if (said) throw error;
+    mark.error = String(error?.message ?? error).slice(0, 120);
+  }
+  if (said || mark.retried) return;
+  mark.retried = true;
+  yield* again();
 }
 
 /**
@@ -121,8 +144,18 @@ export default {
       return upstreamError(upstream, 'Claude');
     }
     let handedOver = false;
+    // How the first attempt was built, and whether a second was needed: for the one-line note in the server log.
+    const seen = {};
+    const mark = {};
+    const again = (level) =>
+      async function* secondTry() {
+        // No web search and no connections this time: whatever the tools did, the answer has to be words.
+        const plain = await ask(key, level, messages, [], library, { ...can, web: false }, { ...more, again: true }, request.signal);
+        if (!plain.ok || !plain.body) throw new Error('No answer could be reached');
+        yield* textPieces(plain, (mark.second = {}));
+      };
 
-    const first = textPieces(upstream);
+    const first = orAgain(textPieces(upstream, seen), again(tier), mark);
     const pieces =
       tier === 'deep'
         ? first
@@ -133,10 +166,10 @@ export default {
               console.error(JSON.stringify({ brain: { tier: 'deep', status: stronger.status, handedOver } }));
               throw new Error('The deeper answer could not be reached');
             }
-            yield* textPieces(stronger);
+            yield* orAgain(textPieces(stronger, (mark.deep = {})), again('deep'), mark);
           });
 
-    const logged = noted(pieces, () => ({ tier, status: upstream.status, handedOver }));
+    const logged = noted(pieces, () => ({ tier, status: upstream.status, handedOver, ...seen, ...mark }));
     return new Response(toStream(logged), {
       headers: {
         'content-type': 'text/plain; charset=utf-8',

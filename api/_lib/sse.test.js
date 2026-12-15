@@ -34,3 +34,28 @@ test('throws the provider message when the stream carries an error event', () =>
   const failure = event('error', { error: { type: 'overloaded_error', message: 'Overloaded' } });
   expect(() => parser.feed(failure)).toThrow('Overloaded');
 });
+
+const ev = (name, data) => `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`;
+
+test('notes how a reply was built and why it stopped, without keeping any of its words', () => {
+  const seen = {};
+  const parser = createSseTextParser(seen);
+  const texts = parser.feed(
+    ev('content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'server_tool_use', name: 'web_search' } }) +
+      ev('content_block_start', { type: 'content_block_start', index: 1, content_block: { type: 'web_search_tool_result' } }) +
+      ev('content_block_start', { type: 'content_block_start', index: 2, content_block: { type: 'text', text: '' } }) +
+      ev('content_block_delta', { type: 'content_block_delta', index: 2, delta: { type: 'text_delta', text: 'Hello.' } }) +
+      ev('message_delta', { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 42 } }),
+  );
+  expect(texts).toEqual(['Hello.']);
+  expect(seen).toEqual({ blocks: ['server_tool_use:web_search', 'web_search_tool_result', 'text'], stop: 'end_turn', out: 42 });
+});
+
+test('a reply with no words at all is plain to see afterwards', () => {
+  const seen = {};
+  createSseTextParser(seen).feed(
+    ev('content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'server_tool_use', name: 'web_search' } }) +
+      ev('message_delta', { type: 'message_delta', delta: { stop_reason: 'pause_turn' }, usage: { output_tokens: 18 } }),
+  );
+  expect(seen).toEqual({ blocks: ['server_tool_use:web_search'], stop: 'pause_turn', out: 18 });
+});

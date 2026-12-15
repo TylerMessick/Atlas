@@ -168,8 +168,8 @@ export default function App() {
         onState: (state) => setPhase((current) => (current === 'idle' ? current : state)),
         onTurn(turn) {
           setTurns((all) => [...all, turn]);
-          // Every talk is kept in his own store. A tap on a card is not a talk, and neither is a sentence he was cut off in.
-          if (!DEMO && canStore.current && !turn.user.startsWith('(screen)') && (turn.reply || !turn.interrupted)) {
+          // Every talk is kept in his own store. A tap on a card is not a talk, and neither is a turn that got no answer.
+          if (!DEMO && canStore.current && !turn.user.startsWith('(screen)') && turn.reply) {
             apiFetch('/api/memory', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ talk: { said: turn.user, reply: turn.reply } }) })
               .then(() => setMemoryTick((tick) => tick + 1))
               .catch((error) => addLog('warn', `This talk was not saved: ${messageOf(error)}`));

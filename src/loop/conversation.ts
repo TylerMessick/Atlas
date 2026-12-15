@@ -58,6 +58,8 @@ export interface Conversation {
 
 // How much recent conversation the brain sees on each turn.
 const HISTORY_SENT = 20;
+// Spoken when a turn comes back with no words and nothing for the screen, so he is never left with silence.
+const NOTHING_CAME_BACK = 'I lost that one. Say it again.';
 // A single stray word is usually Atlas hearing itself or a cough; two words is him talking.
 const WORDS_TO_INTERRUPT = 2;
 // He paused mid-thought and carried on: speech that resumes this soon after a sentence was handed over is the rest of it.
@@ -224,6 +226,11 @@ export function createConversation(deps: ConversationDeps): Conversation {
         splitter.flush();
         chunker.flush();
         turn.streamDone = true;
+        if (!turn.silent && !turn.reply.trim() && turn.blocks.length === 0) {
+          // Nothing to say and nothing to show. Tell him, without making it part of the conversation.
+          deps.onSentence?.(NOTHING_CAME_BACK);
+          speech.enqueue(NOTHING_CAME_BACK);
+        }
         if (!speech.speaking) finish(turn);
       } catch (error) {
         // An interruption aborts the stream on purpose and has already reported the turn.

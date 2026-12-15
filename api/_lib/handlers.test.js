@@ -634,3 +634,68 @@ test('the days he trained are served to the page so a tracker can fill itself fr
   expect(res.status).toBe(200);
   expect(await res.json()).toEqual({ days: { run: ['2026-11-14', '2026-11-17'], lifting: ['2026-12-02'] }, syncedAt: '2026-12-15T20:34:00Z' });
 });
+
+const sse = (name, data) => `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`;
+const wordless = () =>
+  new Response(
+    chunked([
+      sse('content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'server_tool_use', name: 'web_search' } }),
+      sse('message_delta', { type: 'message_delta', delta: { stop_reason: 'pause_turn' }, usage: { output_tokens: 20 } }),
+    ]),
+    { headers: { 'content-type': 'text/event-stream' } },
+  );
+
+test('when the model comes back with no words, the brain asks once more without its tools and that answer is the one he gets', async () => {
+  configure({ ANTHROPIC_API_KEY: 'k' });
+  resetLibraryCache();
+  const lines = [];
+  const spy = vi.spyOn(console, 'log').mockImplementation((line) => lines.push(String(line)));
+  let asked = 0;
+  const outbound = provider(() => {
+    asked += 1;
+    return asked === 1 ? wordless() : new Response(chunked([sseDelta('Seven runs in November.')]), { headers: { 'content-type': 'text/event-stream' } });
+  });
+  const res = await brain.fetch(call('/api/brain', { body: { messages: [{ role: 'user', content: 'Can you show me my November runs?' }] } }));
+  expect(await res.text()).toBe('Seven runs in November.');
+  spy.mockRestore();
+
+  expect(outbound).toHaveBeenCalledTimes(2);
+  const first = JSON.parse(outbound.mock.calls[0][1].body);
+  const second = JSON.parse(outbound.mock.calls[1][1].body);
+  expect(first.tools).toBeDefined();
+  expect(second.tools).toBeUndefined();
+  expect(second.system).toContain('produced no words');
+  expect(second.system).not.toContain('you can search the web');
+
+  const noted = lines.map((line) => JSON.parse(line)).find((line) => line.brain);
+  expect(noted.brain).toMatchObject({ retried: true, stop: 'pause_turn', blocks: ['server_tool_use:web_search'], chars: 23 });
+});
+
+test('a stream that breaks before any word is tried again too, but one that breaks mid-answer is left to show', async () => {
+  configure({ ANTHROPIC_API_KEY: 'k' });
+  resetLibraryCache();
+  const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
+  const broken = (before) => new Response(chunked([...before, sse('error', { type: 'error', error: { message: 'Overloaded' } })]), { headers: { 'content-type': 'text/event-stream' } });
+  let asked = 0;
+  provider(() => {
+    asked += 1;
+    return asked === 1 ? broken([]) : new Response(chunked([sseDelta('Here now.')]), { headers: { 'content-type': 'text/event-stream' } });
+  });
+  expect(await (await brain.fetch(call('/api/brain', { body: hello }))).text()).toBe('Here now.');
+
+  provider(() => broken([sseDelta('Start with ')]));
+  const res = await brain.fetch(call('/api/brain', { body: hello }));
+  await expect(res.text()).rejects.toThrow();
+  spy.mockRestore();
+});
+
+test('a second empty answer is not asked for a third time', async () => {
+  configure({ ANTHROPIC_API_KEY: 'k' });
+  resetLibraryCache();
+  const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
+  const outbound = provider(() => wordless());
+  const res = await brain.fetch(call('/api/brain', { body: hello }));
+  expect(await res.text()).toBe('');
+  spy.mockRestore();
+  expect(outbound).toHaveBeenCalledTimes(2);
+});

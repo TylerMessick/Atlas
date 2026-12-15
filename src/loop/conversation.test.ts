@@ -272,7 +272,13 @@ test('a new utterance during a reply aborts the old reply and both turns are rep
   expect(h.replies[0].signal.aborted).toBe(true);
   expect(h.events).toContain('cut:Start with the reading for tomorrow.');
 
+  // The second reply has words of its own; a reply with none would be met with the stand-in line instead.
+  h.replies[1].say('Tomorrow then. ');
   h.replies[1].finish();
+  await tick();
+  h.audio.at(-1)!.arrive();
+  await tick();
+  h.clips.at(-1)!.end();
   await tick();
   expect(h.turns.map((t) => [t.user, t.interrupted])).toEqual([
     ['Plan my night', true],
@@ -450,4 +456,38 @@ test('a turn that failed says why, so the reason can be shown where he is lookin
   await tick();
   expect(h.turns[0]).toMatchObject({ reply: '', error: 'Claude: overloaded' });
   expect(h.errors).toEqual(['Claude: overloaded']);
+});
+
+test('a spoken turn that comes back with nothing says so out loud, so silence is never the answer', async () => {
+  const h = harness();
+  void h.convo.handleCommitted('Can you show me my November runs?', { spoken: true });
+  await tick();
+  h.replies[0].finish();
+  await tick();
+  expect(h.audio.map((a) => a.text)).toEqual(['I lost that one. Say it again.']);
+  h.audio[0].arrive();
+  await tick();
+  h.clips[0].end();
+  await tick();
+  // The stand-in line is not his answer: it is not reported as the reply and the brain never sees it.
+  expect(h.turns[0]).toMatchObject({ user: 'Can you show me my November runs?', reply: '' });
+  void h.convo.handleCommitted('My November runs', { spoken: true });
+  await tick();
+  expect(h.sent[1].some((m) => m.content.includes('I lost that one'))).toBe(false);
+});
+
+test('a typed turn or one that put up a graphic is not given the stand-in line', async () => {
+  const h = harness();
+  void h.convo.handleCommitted('Show me the calendar', { silent: true });
+  await tick();
+  h.replies[0].finish();
+  await tick();
+  expect(h.audio).toEqual([]);
+
+  void h.convo.handleCommitted('Clear it');
+  await tick();
+  h.replies[1].say('<visual>{"type":"clear"}</visual>');
+  h.replies[1].finish();
+  await tick();
+  expect(h.audio).toEqual([]);
 });

@@ -65,3 +65,8 @@ test('is told never to answer with a graphic alone, and that a tracker is not hi
 test('knows a tracker can draw its days from his records instead of copying them out', () => {
   expect(ATLAS_SYSTEM_PROMPT).toContain('"from":"run"');
 });
+
+test('is told not to search the web for things that are about him', () => {
+  const online = buildSystemPrompt([], 'quick', '', { web: true });
+  expect(online).toContain('Never search for anything about him');
+});
