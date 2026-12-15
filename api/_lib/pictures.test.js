@@ -192,3 +192,10 @@ test('the same page is not fetched twice', async () => {
   await findPagePicture('https://shop.example/same', io);
   expect(io.fetcher).toHaveBeenCalledTimes(1);
 });
+
+test('thumbnails are asked for, and moved to, the widths Wikimedia still serves', async () => {
+  const { standardThumb } = await import('./pictures.js');
+  expect(standardThumb('https://upload.wikimedia.org/wikipedia/commons/thumb/e/eb/Machu_Picchu.jpg/640px-Machu_Picchu.jpg')).toBe('https://upload.wikimedia.org/wikipedia/commons/thumb/e/eb/Machu_Picchu.jpg/500px-Machu_Picchu.jpg');
+  expect(standardThumb('https://upload.wikimedia.org/wikipedia/commons/thumb/e/eb/A.jpg/960px-A.jpg')).toBe('https://upload.wikimedia.org/wikipedia/commons/thumb/e/eb/A.jpg/960px-A.jpg');
+  expect(standardThumb('https://upload.wikimedia.org/wikipedia/commons/e/eb/A.jpg')).toBe('https://upload.wikimedia.org/wikipedia/commons/e/eb/A.jpg');
+});

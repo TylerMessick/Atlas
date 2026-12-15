@@ -583,9 +583,12 @@ function Pictures({ visual }: { visual: Extract<Drawn, { type: 'images' }> }) {
 function Picture({ by, value, label, delay }: { by: 'q' | 'page'; value: string; label?: string; delay: number }) {
   // undefined while looking, null when there is no picture.
   const [found, setFound] = useState<Found | null | undefined>(undefined);
+  // The address came back but the picture itself would not load: say so rather than show a broken image.
+  const [broken, setBroken] = useState(false);
   useEffect(() => {
     let live = true;
     setFound(undefined);
+    setBroken(false);
     void lookUp(by, value).then((answer) => {
       if (live) setFound(answer);
     });
@@ -606,18 +609,18 @@ function Picture({ by, value, label, delay }: { by: 'q' | 'page'; value: string;
       inner
     );
 
-  if (!found) {
+  if (!found || broken) {
     const waiting = found === undefined;
     return (
       <figure className={waiting ? 'looking' : 'none'} style={after(delay)}>
-        {waiting ? <span /> : linked(<span>{by === 'page' ? `No picture. Open ${hostOf(value)}` : 'No picture found'}</span>)}
+        {waiting ? <span /> : linked(<span>{broken ? 'Picture did not load. Open the page' : by === 'page' ? `No picture. Open ${hostOf(value)}` : 'No picture found'}</span>)}
         <figcaption>{name}</figcaption>
       </figure>
     );
   }
   return (
     <figure className={by === 'page' ? 'whole' : ''} style={after(delay)}>
-      {linked(<img src={found.url} alt={name} loading="lazy" referrerPolicy="no-referrer" />)}
+      {linked(<img src={found.url} alt={name} loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)} />)}
       <figcaption>{name}</figcaption>
     </figure>
   );

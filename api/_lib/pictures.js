@@ -7,6 +7,19 @@ import { lookup as dnsLookup } from 'node:dns/promises';
 const API = 'https://en.wikipedia.org/w/api.php';
 const HOST = 'https://upload.wikimedia.org/';
 const MAX_QUERY_CHARS = 80;
+const THUMB_WIDTH = 960;
+// The thumbnail widths Wikimedia serves (https://phabricator.wikimedia.org/T414805).
+const STANDARD_WIDTHS = [20, 40, 60, 120, 250, 330, 500, 960, 1280, 1920, 3840];
+
+/** A thumbnail address moved onto the largest standard width that is not wider than the one asked for. */
+export function standardThumb(url) {
+  return url.replace(/\/(\d+)px-([^/]+)$/, (whole, width, name) => {
+    const asked = Number(width);
+    if (STANDARD_WIDTHS.includes(asked)) return whole;
+    const step = [...STANDARD_WIDTHS].reverse().find((w) => w <= asked) ?? STANDARD_WIDTHS[0];
+    return `/${step}px-${name}`;
+  });
+}
 const MAX_CACHED = 200;
 // Wikimedia asks every client to say who it is.
 const AGENT = 'Atlas/1.0 (https://atlas-pied-nu.vercel.app; personal voice assistant)';
@@ -40,7 +53,9 @@ export async function findPicture(query, fetcher = fetch) {
     gsrlimit: '4',
     prop: 'pageimages|info',
     piprop: 'thumbnail',
-    pithumbsize: '640',
+    // Wikimedia now serves only standard thumbnail widths; any other width is turned away with 429 most of the time,
+    // which is why pictures stopped showing. 960 is one of the standard steps.
+    pithumbsize: String(THUMB_WIDTH),
     pilicense: 'free',
     inprop: 'url',
   });
@@ -58,7 +73,7 @@ export async function findPicture(query, fetcher = fetch) {
   const best = list[0];
   const found = best
     ? {
-        url: best.thumbnail.source,
+        url: standardThumb(best.thumbnail.source),
         title: String(best.title ?? query),
         page: typeof best.fullurl === 'string' && best.fullurl.startsWith('https://en.wikipedia.org/') ? best.fullurl : '',
         width: Number(best.thumbnail.width) || 0,
