@@ -460,8 +460,7 @@ select {
   width: 88%;
   height: 98%;
   object-fit: contain;
-  mix-blend-mode: screen;
-  /* The artwork is light on pure black, so screen blending leaves only the lines. */
+  /* The artwork carries its own transparency: Safari on iPhone will not blend an image against the page background. */
   filter: brightness(0.85);
   transition: filter 0.5s;
   user-select: none;
