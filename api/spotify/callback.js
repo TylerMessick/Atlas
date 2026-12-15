@@ -12,7 +12,12 @@ export default {
       return json(400, { error: 'This sign-in link is not valid or has expired. Start again from Connections.' });
     }
     const code = url.searchParams.get('code');
-    const outcome = code ? ((await finishSignIn(code)) ? 'connected' : 'failed') : 'declined';
-    return Response.redirect(`${new URL(redirectUri()).origin}/?spotify=${outcome}`, 302);
+    const home = new URL(redirectUri()).origin;
+    if (!code) return Response.redirect(`${home}/?spotify=declined`, 302);
+    const result = await finishSignIn(code);
+    if (result.ok) return Response.redirect(`${home}/?spotify=connected`, 302);
+    // The reason is a short code with no secrets in it; it goes to the logs and to the page.
+    console.error(`spotify: sign-in did not finish (${result.why})`);
+    return Response.redirect(`${home}/?spotify=failed&why=${encodeURIComponent(result.why)}`, 302);
   },
 };

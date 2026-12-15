@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import { authorizeUrl, control, makeState, nowPlaying, stateIsValid } from './spotify.js';
+import { authorizeUrl, control, finishSignIn, makeState, nowPlaying, stateIsValid } from './spotify.js';
 
 const env = { SPOTIFY_CLIENT_ID: 'cid', SPOTIFY_CLIENT_SECRET: 'sec' };
 
@@ -54,4 +54,23 @@ test('reads what is playing, or nothing', async () => {
   );
   expect(await nowPlaying('tok', playing)).toEqual({ title: 'Song', artist: 'A, B', album: 'Album', isPlaying: true, progressMs: 30000, durationMs: 200000, device: 'iPhone' });
   expect(await nowPlaying('tok', vi.fn(async () => new Response(null, { status: 204 })))).toBeNull();
+});
+
+const signInEnv = { ...env, SUPABASE_SECRET_KEY: 's' };
+
+test('a finished sign-in is saved', async () => {
+  const fetcher = vi.fn(async (url) =>
+    String(url).includes('accounts.spotify.com') ? Response.json({ access_token: 'a', refresh_token: 'r' }) : new Response(null, { status: 201 }),
+  );
+  expect(await finishSignIn('code', signInEnv, fetcher)).toEqual({ ok: true });
+  expect(JSON.parse(fetcher.mock.calls[1][1].body).value).toBe('r');
+});
+
+test('says why a sign-in did not finish: Spotify refused it, or it could not be saved', async () => {
+  const refused = vi.fn(async () => Response.json({ error: 'invalid_grant' }, { status: 400 }));
+  expect(await finishSignIn('code', signInEnv, refused)).toEqual({ ok: false, why: 'spotify:invalid_grant' });
+  const unsaved = vi.fn(async (url) =>
+    String(url).includes('accounts.spotify.com') ? Response.json({ access_token: 'a', refresh_token: 'r' }) : new Response(null, { status: 401 }),
+  );
+  expect(await finishSignIn('code', signInEnv, unsaved)).toEqual({ ok: false, why: 'store:401' });
 });

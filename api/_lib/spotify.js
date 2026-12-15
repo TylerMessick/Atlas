@@ -53,15 +53,17 @@ async function readSecret(name, env, fetcher) {
   return rows?.[0]?.value ?? null;
 }
 
+/** Saves a value; answers with the store's HTTP status so a failure can be explained. */
 async function writeSecret(name, value, env, fetcher) {
   const response = await fetcher(`${storeBase(env)}/rest/v1/atlas_secrets?on_conflict=name`, {
     method: 'POST',
     headers: { ...storeHeaders(env), prefer: 'resolution=merge-duplicates,return=minimal' },
     body: JSON.stringify({ name, value, updated_at: new Date().toISOString() }),
   });
-  return response.ok;
+  return response.status;
 }
 
+/** Asks Spotify for tokens. Gives back the data, or Spotify's own short error name. */
 async function tokenRequest(params, env, fetcher) {
   const basic = Buffer.from(`${env.SPOTIFY_CLIENT_ID}:${env.SPOTIFY_CLIENT_SECRET}`).toString('base64');
   const response = await fetcher('https://accounts.spotify.com/api/token', {
@@ -69,15 +71,21 @@ async function tokenRequest(params, env, fetcher) {
     headers: { authorization: `Basic ${basic}`, 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams(params).toString(),
   });
-  return response.ok ? response.json() : null;
+  const data = await response.json().catch(() => null);
+  if (response.ok && data) return { data };
+  return { error: typeof data?.error === 'string' ? data.error : `status_${response.status}` };
 }
 
-/** Trades the code Spotify sent back for a lasting sign-in and stores it. */
+/**
+ * Trades the code Spotify sent back for a lasting sign-in and stores it.
+ * On failure, `why` names the step that failed: "spotify:<its error>" or "store:<status>".
+ */
 export async function finishSignIn(code, env = process.env, fetcher = fetch) {
-  const data = await tokenRequest({ grant_type: 'authorization_code', code, redirect_uri: redirectUri(env) }, env, fetcher);
-  if (!data?.refresh_token) return false;
+  const { data, error } = await tokenRequest({ grant_type: 'authorization_code', code, redirect_uri: redirectUri(env) }, env, fetcher);
+  if (!data?.refresh_token) return { ok: false, why: `spotify:${error ?? 'no_refresh_token'}` };
   resetSpotifyCache();
-  return writeSecret('spotify_refresh', data.refresh_token, env, fetcher);
+  const status = await writeSecret('spotify_refresh', data.refresh_token, env, fetcher);
+  return status >= 200 && status < 300 ? { ok: true } : { ok: false, why: `store:${status}` };
 }
 
 let cached = { token: '', until: 0 };
@@ -91,8 +99,11 @@ export async function accessToken(env = process.env, fetcher = fetch, now = Date
   if (cached.token && now < cached.until) return cached.token;
   const refresh = await readSecret('spotify_refresh', env, fetcher);
   if (!refresh) return null;
-  const data = await tokenRequest({ grant_type: 'refresh_token', refresh_token: refresh }, env, fetcher);
-  if (!data?.access_token) return null;
+  const { data, error } = await tokenRequest({ grant_type: 'refresh_token', refresh_token: refresh }, env, fetcher);
+  if (!data?.access_token) {
+    console.error(`spotify: could not refresh the sign-in (${error ?? 'no access token'})`);
+    return null;
+  }
   if (data.refresh_token) await writeSecret('spotify_refresh', data.refresh_token, env, fetcher);
   cached = { token: data.access_token, until: now + (Number(data.expires_in) || 3600) * 1000 - 60_000 };
   return cached.token;

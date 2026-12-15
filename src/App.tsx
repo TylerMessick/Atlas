@@ -370,7 +370,18 @@ export default function App() {
     if (!outcome) return;
     setView('connections');
     if (outcome === 'connected') addLog('info', 'Spotify connected.');
-    else setError(outcome === 'declined' ? 'Spotify sign-in was cancelled.' : 'Spotify sign-in did not finish. Try Connect again.');
+    else if (outcome === 'declined') setError('Spotify sign-in was cancelled.');
+    else {
+      const why = new URLSearchParams(window.location.search).get('why') ?? '';
+      const reason = why.startsWith('store:')
+        ? `Spotify signed you in, but Atlas could not save it (the store answered ${why.slice(6)}). Check that SUPABASE_SECRET_KEY is the secret key from the Outranked project.`
+        : why === 'spotify:invalid_client'
+          ? 'Spotify did not accept the app keys. Check SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET in Vercel.'
+          : why === 'spotify:invalid_grant'
+            ? 'Spotify rejected the sign-in code. The redirect address on the Spotify app has to match exactly.'
+            : `Spotify sign-in did not finish (${why || 'no reason given'}).`;
+      setError(reason);
+    }
     window.history.replaceState(null, '', window.location.pathname);
   }, [addLog]);
 
