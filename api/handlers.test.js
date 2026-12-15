@@ -1,0 +1,203 @@
+import { afterEach, expect, test, vi } from 'vitest';
+import brain from './brain.js';
+import earsToken from './ears-token.js';
+import speak from './speak.js';
+import voices from './voices.js';
+
+const call = (path, { method = 'POST', body, key = 'pass' } = {}) =>
+  new Request(`https://atlas.test${path}`, {
+    method,
+    headers: { 'x-atlas-key': key, 'content-type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+
+function configure(extra = {}) {
+  vi.stubEnv('ATLAS_PASSCODE', 'pass');
+  for (const [name, value] of Object.entries(extra)) vi.stubEnv(name, value);
+}
+
+/** Stand-in for a provider: answers every outbound fetch with what `respond` returns. */
+function provider(respond) {
+  const mock = vi.fn(async (url, init) => respond(url, init));
+  vi.stubGlobal('fetch', mock);
+  return mock;
+}
+
+const sseDelta = (text) =>
+  `event: content_block_delta\ndata: ${JSON.stringify({
+    type: 'content_block_delta',
+    index: 0,
+    delta: { type: 'text_delta', text },
+  })}\n\n`;
+
+function chunked(parts) {
+  const encoder = new TextEncoder();
+  return new ReadableStream({
+    start(controller) {
+      for (const part of parts) controller.enqueue(encoder.encode(part));
+      controller.close();
+    },
+  });
+}
+
+const hello = { messages: [{ role: 'user', content: 'Plan my night' }] };
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
+test('brain refuses a wrong passcode before calling the model', async () => {
+  configure({ ANTHROPIC_API_KEY: 'k' });
+  const outbound = provider(() => new Response('{}'));
+  const res = await brain.fetch(call('/api/brain', { body: hello, key: 'nope' }));
+  expect(res.status).toBe(401);
+  expect(outbound).not.toHaveBeenCalled();
+});
+
+test('brain says which key is missing', async () => {
+  configure();
+  const res = await brain.fetch(call('/api/brain', { body: hello }));
+  expect(res.status).toBe(500);
+  expect(await res.json()).toEqual({ error: 'ANTHROPIC_API_KEY is not set' });
+});
+
+test('brain streams the model text back even when the first upstream chunk has no text', async () => {
+  configure({ ANTHROPIC_API_KEY: 'k' });
+  const outbound = provider(
+    () =>
+      new Response(
+        chunked([
+          'event: message_start\ndata: {"type":"message_start","message":{"id":"m"}}\n\n',
+          sseDelta('On it.'),
+          sseDelta(' Two things first.'),
+          'event: message_stop\ndata: {"type":"message_stop"}\n\n',
+        ]),
+        { status: 200, headers: { 'content-type': 'text/event-stream' } },
+      ),
+  );
+  const res = await brain.fetch(call('/api/brain', { body: hello }));
+  expect(res.status).toBe(200);
+  expect(await res.text()).toBe('On it. Two things first.');
+
+  const [url, init] = outbound.mock.calls[0];
+  expect(url).toBe('https://api.anthropic.com/v1/messages');
+  expect(init.headers['x-api-key']).toBe('k');
+  expect(init.headers['anthropic-version']).toBe('2023-06-01');
+  const sent = JSON.parse(init.body);
+  expect(sent.model).toBe('claude-haiku-5-5');
+  expect(sent.max_tokens).toBe(300);
+  expect(sent.stream).toBe(true);
+  expect(sent.messages).toEqual(hello.messages);
+  expect(sent.system).toContain('Atlas');
+});
+
+test('brain passes on the model provider status and message', async () => {
+  configure({ ANTHROPIC_API_KEY: 'bad' });
+  provider(
+    () =>
+      new Response(
+        JSON.stringify({ type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } }),
+        { status: 401 },
+      ),
+  );
+  const res = await brain.fetch(call('/api/brain', { body: hello }));
+  expect(res.status).toBe(401);
+  expect(await res.json()).toEqual({ error: 'Claude: invalid x-api-key' });
+});
+
+test('brain drops leading assistant turns so the conversation starts with the user', async () => {
+  configure({ ANTHROPIC_API_KEY: 'k' });
+  const outbound = provider(() => new Response(chunked([sseDelta('Yes.')]), { status: 200 }));
+  const messages = [
+    { role: 'assistant', content: 'Earlier reply' },
+    { role: 'user', content: 'Next question' },
+  ];
+  await (await brain.fetch(call('/api/brain', { body: { messages } }))).text();
+  expect(JSON.parse(outbound.mock.calls[0][1].body).messages).toEqual([
+    { role: 'user', content: 'Next question' },
+  ]);
+});
+
+test.each([
+  ['messages is not a list', { messages: 'hi' }],
+  ['a role the model does not accept', { messages: [{ role: 'system', content: 'x' }] }],
+  ['a message over 4000 characters', { messages: [{ role: 'user', content: 'a'.repeat(4001) }] }],
+  ['more than 40 messages', { messages: Array.from({ length: 41 }, () => ({ role: 'user', content: 'x' })) }],
+  ['a conversation that ends on Atlas', { messages: [{ role: 'user', content: 'x' }, { role: 'assistant', content: 'y' }] }],
+])('brain refuses %s', async (_name, body) => {
+  configure({ ANTHROPIC_API_KEY: 'k' });
+  const outbound = provider(() => new Response('{}'));
+  const res = await brain.fetch(call('/api/brain', { body }));
+  expect(res.status).toBe(400);
+  expect(outbound).not.toHaveBeenCalled();
+});
+
+test('speak pipes the provider audio through as mp3', async () => {
+  configure({ ELEVENLABS_API_KEY: 'e' });
+  provider(() => new Response(new Uint8Array([1, 2, 3]), { status: 200 }));
+  const res = await speak.fetch(call('/api/speak', { body: { provider: 'elevenlabs', text: 'Hello there.' } }));
+  expect(res.status).toBe(200);
+  expect(res.headers.get('content-type')).toBe('audio/mpeg');
+  expect([...new Uint8Array(await res.arrayBuffer())]).toEqual([1, 2, 3]);
+});
+
+test('speak reports a refused voice with the provider status and message', async () => {
+  configure({ ELEVENLABS_API_KEY: 'e' });
+  provider(
+    () =>
+      new Response(
+        JSON.stringify({ detail: { status: 'voice_not_allowed', message: 'This voice is not available on your plan' } }),
+        { status: 403 },
+      ),
+  );
+  const res = await speak.fetch(call('/api/speak', { body: { provider: 'elevenlabs', text: 'Hello there.' } }));
+  expect(res.status).toBe(403);
+  expect(await res.json()).toEqual({ error: 'ElevenLabs: This voice is not available on your plan' });
+});
+
+test('speak refuses bad input before calling the provider', async () => {
+  configure({ ELEVENLABS_API_KEY: 'e' });
+  const outbound = provider(() => new Response('x'));
+  const res = await speak.fetch(
+    call('/api/speak', { body: { provider: 'elevenlabs', text: 'Hi there.', voiceId: '../x' } }),
+  );
+  expect(res.status).toBe(400);
+  expect(outbound).not.toHaveBeenCalled();
+});
+
+test('ears-token asks ElevenLabs for a single-use token and returns only the token', async () => {
+  configure({ ELEVENLABS_API_KEY: 'e' });
+  const outbound = provider(() => new Response(JSON.stringify({ token: 'tok_123', other: 'x' }), { status: 200 }));
+  const res = await earsToken.fetch(call('/api/ears-token'));
+  expect(await res.json()).toEqual({ token: 'tok_123' });
+  const [url, init] = outbound.mock.calls[0];
+  expect(url).toBe('https://api.elevenlabs.io/v1/single-use-token/realtime_scribe');
+  expect(init.method).toBe('POST');
+  expect(init.headers['xi-api-key']).toBe('e');
+});
+
+test('voices returns id and name pairs from the ElevenLabs account', async () => {
+  configure({ ELEVENLABS_API_KEY: 'e' });
+  provider(
+    () =>
+      new Response(
+        JSON.stringify({ voices: [{ voice_id: 'abc12345', name: 'Duke', category: 'professional' }] }),
+        { status: 200 },
+      ),
+  );
+  const res = await voices.fetch(call('/api/voices', { method: 'GET' }));
+  expect(await res.json()).toEqual([{ id: 'abc12345', name: 'Duke' }]);
+});
+
+test('every function refuses a wrong passcode', async () => {
+  configure({ ANTHROPIC_API_KEY: 'k', ELEVENLABS_API_KEY: 'e' });
+  const outbound = provider(() => new Response('{}'));
+  const results = await Promise.all([
+    speak.fetch(call('/api/speak', { body: { provider: 'elevenlabs', text: 'Hi there.' }, key: 'nope' })),
+    earsToken.fetch(call('/api/ears-token', { key: 'nope' })),
+    voices.fetch(call('/api/voices', { method: 'GET', key: 'nope' })),
+  ]);
+  expect(results.map((r) => r.status)).toEqual([401, 401, 401]);
+  expect(outbound).not.toHaveBeenCalled();
+});
