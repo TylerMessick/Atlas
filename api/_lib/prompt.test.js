@@ -6,3 +6,7 @@ test('tells the brain how to put a graphic on the screen', () => {
   expect(ATLAS_SYSTEM_PROMPT).toContain('<visual>');
   expect(ATLAS_SYSTEM_PROMPT).toContain('</visual>');
 });
+
+test('keeps the conversation in English', () => {
+  expect(ATLAS_SYSTEM_PROMPT).toContain('English only');
+});

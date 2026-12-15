@@ -40,6 +40,8 @@ export async function startEars(handlers: EarsHandlers): Promise<Ears> {
     modelId: EARS_MODEL,
     commitStrategy: CommitStrategy.VAD,
     vadSilenceThresholdSecs: SILENCE_SECS,
+    // English only: left to guess, the transcriber sometimes hears another language.
+    languageCode: 'en',
     microphone: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
   });
 
