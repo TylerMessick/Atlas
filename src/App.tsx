@@ -10,7 +10,9 @@ import type { Ears, EarsHandlers } from './loop/ears';
 import { createPlayer } from './loop/player';
 import { SILENCE_SECS } from './loop/timing';
 
-const DEMO = new URLSearchParams(window.location.search).has('demo');
+// A standalone demo file sets this flag before the page loads; it has no address to add ?demo to.
+const PINNED_DEMO = Boolean((window as { __ATLAS_DEMO__?: boolean }).__ATLAS_DEMO__);
+const DEMO = PINNED_DEMO || new URLSearchParams(window.location.search).has('demo');
 // The monthly ceiling from the design; the cost panel measures the projection against it.
 const BUDGET_USD = 20;
 const TABS = ['Overview', 'Schedule', 'Training', 'Tasks', 'Briefing'];
@@ -548,7 +550,7 @@ export default function App() {
               Lock
             </button>
           )}
-          <a href={DEMO ? window.location.pathname : '?demo'}>{DEMO ? 'Exit demo' : 'Demo'}</a>
+          {!PINNED_DEMO && <a href={DEMO ? window.location.pathname : '?demo'}>{DEMO ? 'Exit demo' : 'Demo'}</a>}
         </div>
       </footer>
 
