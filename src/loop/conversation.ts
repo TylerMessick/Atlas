@@ -36,6 +36,8 @@ export interface ConversationDeps {
   onVisual?(json: string): void;
   /** Something the brain was asked to record, as raw JSON. Optional; the page queues it for his sheet. */
   onLog?(json: string): void;
+  /** A request to play, pause or skip music, as raw JSON. Optional; the page passes it to Spotify. */
+  onMusic?(json: string): void;
 }
 
 export interface Conversation {
@@ -161,7 +163,8 @@ export function createConversation(deps: ConversationDeps): Conversation {
         (tag, json) => {
           turn.blocks.push(`<${tag}>${json}</${tag}>`);
           if (tag === 'visual') deps.onVisual?.(json);
-          else deps.onLog?.(json);
+          else if (tag === 'log') deps.onLog?.(json);
+          else deps.onMusic?.(json);
         },
       );
 

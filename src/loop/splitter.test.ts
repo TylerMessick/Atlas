@@ -69,3 +69,14 @@ test('hands over a log request and a graphic from the same reply, each under its
     ['visual', '{"type":"clear"}'],
   ]);
 });
+
+test('hands over a music request under its own tag', () => {
+  const blocks: Array<[string, string]> = [];
+  const splitter = createReplySplitter(
+    () => {},
+    (tag, body) => blocks.push([tag, body]),
+  );
+  splitter.push('On it. <music>{"action":"pause"}</music>');
+  splitter.flush();
+  expect(blocks).toEqual([['music', '{"action":"pause"}']]);
+});

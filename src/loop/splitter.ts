@@ -1,4 +1,4 @@
-const TAGS = ['visual', 'log'] as const;
+const TAGS = ['visual', 'log', 'music'] as const;
 /** The blocks the brain may add after its spoken words: a graphic for the screen, a request to log something. */
 export type BlockTag = (typeof TAGS)[number];
 const OPENS = TAGS.map((tag) => `<${tag}>`);

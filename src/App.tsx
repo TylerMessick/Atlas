@@ -4,6 +4,7 @@ import { addConnection, loadConnections, removeConnection, saveConnections, type
 import { Board } from './hud/Board';
 import { Chat, type ChatLine } from './hud/Chat';
 import { Meter, Panel } from './hud/charts';
+import { Music } from './hud/Music';
 import { Connections, type Status } from './hud/Connections';
 import { Core, type Phase, type Signals } from './hud/Core';
 import { estimateCost, type VoiceProvider } from './hud/stats';
@@ -81,6 +82,8 @@ export default function App() {
   const [cards, setCards] = useState<Card[]>([]);
   const [connections, setConnections] = useState<Connection[]>(loadConnections);
   const [status, setStatus] = useState<Status | null>(null);
+  const [spotify, setSpotify] = useState<boolean | null>(null);
+  const [musicTick, setMusicTick] = useState(0);
 
   const [player] = useState(createPlayer);
   const phaseRef = useRef(phase);
@@ -174,6 +177,19 @@ export default function App() {
           apiFetch('/api/log', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) })
             .then(() => addLog('info', `Queued for your sheet: ${text}`))
             .catch((error) => fail(`Could not queue the log: ${messageOf(error)}`));
+        },
+        onMusic(json) {
+          let request: { action?: unknown; query?: unknown } = {};
+          try {
+            request = JSON.parse(json) as typeof request;
+          } catch {
+            return;
+          }
+          if (DEMO || typeof request.action !== 'string') return;
+          const body = JSON.stringify({ action: request.action, query: typeof request.query === 'string' ? request.query : undefined });
+          apiFetch('/api/spotify', { method: 'POST', headers: { 'content-type': 'application/json' }, body })
+            .then(() => setMusicTick((tick) => tick + 1))
+            .catch((error) => fail(messageOf(error)));
         },
       }),
     [addLog, fail, player],
@@ -332,6 +348,42 @@ export default function App() {
     };
   }, [unlocked]);
 
+  useEffect(() => {
+    if (!unlocked || DEMO) return;
+    let cancelled = false;
+    apiFetch('/api/spotify')
+      .then((response) => response.json())
+      .then((answer: { connected?: boolean }) => {
+        if (!cancelled) setSpotify(Boolean(answer.connected));
+      })
+      .catch(() => {
+        // Unknown stays unknown; the Connections view shows it as not connected yet.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [unlocked]);
+
+  // Coming back from the Spotify sign-in: say how it went, then tidy the address.
+  useEffect(() => {
+    const outcome = new URLSearchParams(window.location.search).get('spotify');
+    if (!outcome) return;
+    setView('connections');
+    if (outcome === 'connected') addLog('info', 'Spotify connected.');
+    else setError(outcome === 'declined' ? 'Spotify sign-in was cancelled.' : 'Spotify sign-in did not finish. Try Connect again.');
+    window.history.replaceState(null, '', window.location.pathname);
+  }, [addLog]);
+
+  const connectSpotify = useCallback(() => {
+    apiFetch('/api/spotify/start', { method: 'POST' })
+      .then((response) => response.json())
+      .then((answer: { url?: string }) => {
+        // Only ever leave for Spotify's own sign-in page.
+        if (answer.url?.startsWith('https://accounts.spotify.com/')) window.location.href = answer.url;
+      })
+      .catch((error) => fail(messageOf(error)));
+  }, [fail]);
+
   useEffect(() => saveConnections(connections), [connections]);
   useEffect(() => save('atlas.provider', provider), [provider]);
   useEffect(() => save('atlas.voice', voiceId), [voiceId]);
@@ -403,7 +455,11 @@ export default function App() {
       )}
 
       <main className="grid">
-        <Board cards={cards.filter((card) => card.side === 'left')} onAct={act} />
+        <Board
+          cards={cards.filter((card) => card.side === 'left')}
+          onAct={act}
+          lead={<Music active={unlocked && !DEMO && spotify === true} refreshKey={musicTick} onError={fail} />}
+        />
 
         <Core phase={phase} signals={signals} onToggle={toggle} partial={partial} caption={caption} />
 
@@ -416,6 +472,8 @@ export default function App() {
                 demo={DEMO}
                 status={status}
                 list={connections}
+                spotifyConnected={spotify}
+                onConnectSpotify={connectSpotify}
                 onAdd={(input) => {
                   const added = addConnection(connections, input);
                   if ('error' in added) return added.error;

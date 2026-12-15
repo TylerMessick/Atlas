@@ -1123,6 +1123,43 @@ select {
   margin-top: 8px;
 }
 
+.board .panel.card.music {
+  max-height: none;
+  flex: 0 0 auto;
+}
+
+.music .artist,
+.music .times {
+  font-size: 14px;
+  color: var(--dim);
+}
+
+.music .times {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12.5px;
+}
+
+.music .track {
+  display: block;
+  height: 8px;
+  padding: 1px;
+  border: 1px solid var(--line);
+}
+
+.music .fill {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #2f7fd0, #cfeaff);
+  transition: width 1s linear;
+}
+
+.music .row {
+  display: flex;
+  gap: 6px;
+}
+
 /* Typing: a small tab in the bottom-left corner that opens a text chat. */
 .chat-tab,
 .chat {

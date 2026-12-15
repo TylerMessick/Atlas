@@ -8,6 +8,7 @@ export interface Status {
   elevenlabs: boolean;
   fish: boolean;
   library: boolean;
+  spotify: boolean;
 }
 
 const BUILT_IN: Array<[keyof Status, string, string]> = [
@@ -29,12 +30,17 @@ export function Connections({
   demo,
   status,
   list,
+  spotifyConnected,
+  onConnectSpotify,
   onAdd,
   onRemove,
 }: {
   demo: boolean;
   status: Status | null;
   list: Connection[];
+  /** True once he has signed in to Spotify, false when he has not, null while unknown. */
+  spotifyConnected: boolean | null;
+  onConnectSpotify(): void;
   /** Returns what is wrong, or null once the connection is added. */
   onAdd(input: { name: string; url: string; token?: string }): string | null;
   onRemove(name: string): void;
@@ -72,6 +78,21 @@ export function Connections({
               </li>
             );
           })}
+          <li>
+            <div>
+              <b>Spotify</b>
+              <span>Music: what is playing, play, pause and skip</span>
+            </div>
+            {spotifyConnected ? (
+              <em className="ok">Connected</em>
+            ) : status?.spotify ? (
+              <button type="button" onClick={onConnectSpotify}>
+                Connect
+              </button>
+            ) : (
+              <em className={status ? 'warn' : ''}>{status ? 'Needs its keys' : demo ? 'Not checked in demo' : 'Checking'}</em>
+            )}
+          </li>
         </ul>
         <p className="hint">Keys for these are set on the server, never in this page.</p>
       </Panel>

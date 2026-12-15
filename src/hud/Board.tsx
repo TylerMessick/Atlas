@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Panel } from './charts';
 import type { Card, Drawn } from './visual';
 
@@ -8,10 +8,11 @@ type Act = (text: string) => void;
 const after = (i: number, base = 0.12): CSSProperties => ({ animationDelay: `${base + i * 0.08}s` });
 
 /** One side of the dashboard: the graphics that have arrived there, then empty slots waiting for the next. */
-export function Board({ cards, slots = 2, hint, onAct }: { cards: Card[]; slots?: number; hint?: string; onAct?: Act }) {
+export function Board({ cards, slots = 2, hint, onAct, lead }: { cards: Card[]; slots?: number; hint?: string; onAct?: Act; lead?: ReactNode }) {
   const empty = Math.max(0, slots - cards.length);
   return (
     <div className="col board">
+      {lead}
       {cards.map((card) => (
         <Panel key={card.id} title={card.visual.title} className="card">
           <span className="card-scan" aria-hidden="true" />

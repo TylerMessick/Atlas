@@ -4,6 +4,8 @@ import earsToken from './ears-token.js';
 import speak from './speak.js';
 import { resetLibraryCache } from './_lib/library.js';
 import log from './log.js';
+import spotifyCallback from './spotify/callback.js';
+import spotifyStart from './spotify/start.js';
 import status from './status.js';
 import voices from './voices.js';
 
@@ -129,6 +131,7 @@ test('brain keeps an ordinary turn on the quick model', async () => {
   expect(outbound.mock.calls.map(([, init]) => modelOf(init))).toEqual(['claude-haiku-5-5']);
   expect(JSON.parse(outbound.mock.calls[0][1].body).system).toContain('<deeper/>');
   expect(JSON.parse(outbound.mock.calls[0][1].body).system).not.toContain('<log>');
+  expect(JSON.parse(outbound.mock.calls[0][1].body).system).not.toContain('<music>');
 });
 
 test('brain gives the model his synced records when the store key is set', async () => {
@@ -146,6 +149,18 @@ test('brain gives the model his synced records when the store key is set', async
   expect(JSON.parse(model[1].body).system).toContain('<log>');
   expect(JSON.parse(model[1].body).system).not.toContain('You cannot see his calendar');
   expect(JSON.parse(model[1].body).system).toContain('synced copies of his calendar');
+  resetLibraryCache();
+});
+
+test('brain tells the model it can control music only when Spotify is set up', async () => {
+  resetLibraryCache();
+  configure({ ANTHROPIC_API_KEY: 'k', SUPABASE_SECRET_KEY: 's', SPOTIFY_CLIENT_ID: 'cid', SPOTIFY_CLIENT_SECRET: 'sec' });
+  const outbound = provider((url) =>
+    String(url).includes('/rest/v1/atlas_library') ? Response.json([]) : new Response(chunked([sseDelta('Paused.')]), { status: 200 }),
+  );
+  await brain.fetch(call('/api/brain', { body: { messages: [{ role: 'user', content: 'Pause the music' }] } }));
+  const model = outbound.mock.calls.find(([url]) => String(url).includes('anthropic.com'));
+  expect(JSON.parse(model[1].body).system).toContain('<music>');
   resetLibraryCache();
 });
 
@@ -216,11 +231,29 @@ test('log says so when the store key is missing', async () => {
   expect(await res.json()).toEqual({ error: 'SUPABASE_SECRET_KEY is not set' });
 });
 
+test('spotify sign-in hands back the Spotify address when the keys are set, and says so when they are not', async () => {
+  configure({ SPOTIFY_CLIENT_ID: 'cid', SPOTIFY_CLIENT_SECRET: 'sec', SUPABASE_SECRET_KEY: 's' });
+  const res = await spotifyStart.fetch(call('/api/spotify/start'));
+  expect(res.status).toBe(200);
+  expect((await res.json()).url).toContain('https://accounts.spotify.com/authorize?');
+  vi.unstubAllEnvs();
+  configure();
+  expect((await spotifyStart.fetch(call('/api/spotify/start'))).status).toBe(500);
+});
+
+test('spotify callback refuses a state it did not issue', async () => {
+  configure({ SPOTIFY_CLIENT_ID: 'cid', SPOTIFY_CLIENT_SECRET: 'sec', SUPABASE_SECRET_KEY: 's' });
+  const outbound = provider(() => new Response(null, { status: 200 }));
+  const res = await spotifyCallback.fetch(new Request('https://atlas.test/api/spotify/callback?code=abc&state=123.bad'));
+  expect(res.status).toBe(400);
+  expect(outbound).not.toHaveBeenCalled();
+});
+
 test('status says which keys are set without revealing them', async () => {
   configure({ ANTHROPIC_API_KEY: 'k', ELEVENLABS_API_KEY: '' });
   const res = await status.fetch(call('/api/status', { method: 'GET' }));
   expect(res.status).toBe(200);
-  expect(await res.json()).toEqual({ claude: true, elevenlabs: false, fish: false, library: false });
+  expect(await res.json()).toEqual({ claude: true, elevenlabs: false, fish: false, library: false, spotify: false });
 });
 
 test('status counts the ElevenLabs key under either spelling', async () => {
