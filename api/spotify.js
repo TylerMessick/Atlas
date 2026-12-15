@@ -2,7 +2,7 @@ import { checkPasscode } from './_lib/auth.js';
 import { json, readJson } from './_lib/http.js';
 import { accessToken, control, nowPlaying, spotifyConfigured } from './_lib/spotify.js';
 
-/** GET -> {connected, playing}. POST {action, query?} -> one playback action. */
+/** GET -> {connected, playing}. POST {action, query?, kind?} -> one playback action. */
 export default {
   async fetch(request) {
     const denied = checkPasscode(request);
@@ -17,7 +17,8 @@ export default {
     const body = await readJson(request);
     const action = typeof body?.action === 'string' ? body.action : '';
     const query = typeof body?.query === 'string' ? body.query.trim().slice(0, 120) : '';
-    const result = await control(token, action, query || undefined);
+    const kind = typeof body?.kind === 'string' ? body.kind : 'track';
+    const result = await control(token, action, query || undefined, fetch, kind);
     return result.ok ? json(200, { ok: true }) : json(409, { error: result.error });
   },
 };

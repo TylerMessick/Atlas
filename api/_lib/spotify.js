@@ -139,21 +139,63 @@ export async function nowPlaying(token, fetcher = fetch) {
   };
 }
 
-const ACTIONS = { play: ['PUT', 'play'], pause: ['PUT', 'pause'], next: ['POST', 'next'], previous: ['POST', 'previous'] };
+const ACTIONS = { play: ['PUT', 'play'], pause: ['PUT', 'pause'], next: ['POST', 'next'], previous: ['POST', 'previous'], queue: ['POST', 'queue'] };
+const KINDS = ['track', 'artist', 'album', 'playlist'];
+// Songs lined up behind the one he asked for.
+const MORE_BY_ARTIST = 12;
 
-/** One playback action. "play" with a query finds the top matching track first. */
-export async function control(token, action, query, fetcher = fetch) {
+async function search(query, type, limit, headers, fetcher) {
+  try {
+    const found = await fetcher(`https://api.spotify.com/v1/search?${new URLSearchParams({ q: query, type, limit: String(limit) })}`, { headers });
+    if (!found.ok) return [];
+    // Spotify leaves gaps in some result lists.
+    return ((await found.json())?.[`${type}s`]?.items ?? []).filter((item) => typeof item?.uri === 'string');
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * What to hand Spotify so the music keeps going. An artist, album or playlist
+ * plays as itself. A song is followed by more from the same artist; failing
+ * that it carries on into its album; a lone single plays alone.
+ */
+async function whatToPlay(query, kind, headers, fetcher) {
+  if (kind !== 'track') {
+    const [found] = await search(query, kind, 3, headers, fetcher);
+    return found ? { context_uri: found.uri } : null;
+  }
+  const [song] = await search(query, 'track', 1, headers, fetcher);
+  if (!song) return null;
+  const artist = song.artists?.[0]?.name;
+  const more = artist ? await search(`artist:"${String(artist).replace(/"/g, '')}"`, 'track', MORE_BY_ARTIST, headers, fetcher) : [];
+  const others = more.map((item) => item.uri).filter((uri) => uri !== song.uri);
+  if (others.length) return { uris: [song.uri, ...others] };
+  if (song.album?.uri && song.album.album_type !== 'single') return { context_uri: song.album.uri, offset: { uri: song.uri } };
+  return { uris: [song.uri] };
+}
+
+/**
+ * One playback action. "play" with a request starts that song, artist, album
+ * or playlist; without one it resumes. "queue" adds one song after what is playing.
+ */
+export async function control(token, action, query, fetcher = fetch, kind = 'track') {
   const step = ACTIONS[action];
   if (!step) return { ok: false, error: 'Unknown music action' };
   const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
   let body;
-  if (action === 'play' && query) {
-    const found = await fetcher(`https://api.spotify.com/v1/search?${new URLSearchParams({ q: query, type: 'track', limit: '1' })}`, { headers });
-    const uri = found.ok ? (await found.json())?.tracks?.items?.[0]?.uri : null;
-    if (!uri) return { ok: false, error: `Nothing found on Spotify for "${query}"` };
-    body = JSON.stringify({ uris: [uri] });
+  let path = step[1];
+  if (action === 'queue') {
+    if (!query) return { ok: false, error: 'Say which song to add' };
+    const [song] = await search(query, 'track', 1, headers, fetcher);
+    if (!song) return { ok: false, error: `Nothing found on Spotify for "${query}"` };
+    path = `queue?${new URLSearchParams({ uri: song.uri })}`;
+  } else if (action === 'play' && query) {
+    const what = await whatToPlay(query, KINDS.includes(kind) ? kind : 'track', headers, fetcher);
+    if (!what) return { ok: false, error: `Nothing found on Spotify for "${query}"` };
+    body = JSON.stringify(what);
   }
-  const response = await fetcher(`https://api.spotify.com/v1/me/player/${step[1]}`, { method: step[0], headers, body });
+  const response = await fetcher(`https://api.spotify.com/v1/me/player/${path}`, { method: step[0], headers, body });
   if (response.ok) return { ok: true };
   if (response.status === 404) return { ok: false, error: 'No active Spotify device. Start Spotify on a device first.' };
   if (response.status === 403) return { ok: false, error: 'Spotify refused that. Playback control needs Premium.' };

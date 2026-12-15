@@ -37,6 +37,17 @@ export function unpackKept(raw: unknown, today: Date = new Date()): Card[] {
   return cards;
 }
 
+/**
+ * The board once his store has answered: its kept graphics take the place of
+ * the ones kept on this device, and whatever the conversation has put up stays.
+ * `lastId` is the highest id in use; the new cards are numbered after it.
+ */
+export function takeServerKept(cards: Card[], server: unknown, lastId: number, today: Date = new Date()): Card[] {
+  const kept = unpackKept(server, today).map((card, i) => ({ ...card, id: lastId + i + 1 }));
+  const titles = new Set(kept.map((card) => card.visual.title.toLowerCase()));
+  return [...kept, ...cards.filter((card) => !card.kept && !titles.has(card.visual.title.toLowerCase()))];
+}
+
 export function loadKept(today: Date = new Date()): Card[] {
   try {
     return unpackKept(JSON.parse(localStorage.getItem(KEY) ?? '[]'), today);

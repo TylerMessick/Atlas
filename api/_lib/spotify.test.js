@@ -32,13 +32,76 @@ test('pause, next and previous go to the matching player endpoint', async () => 
   expect(fetcher.mock.calls[0][1].headers.authorization).toBe('Bearer tok');
 });
 
-test('play with a request searches first and plays the top track', async () => {
-  const fetcher = vi.fn(async (url) =>
-    String(url).includes('/v1/search') ? Response.json({ tracks: { items: [{ uri: 'spotify:track:1' }] } }) : new Response(null, { status: 204 }),
-  );
+const track = (n, extra = {}) => ({ uri: `spotify:track:${n}`, artists: [{ name: 'Eminem' }], album: { uri: 'spotify:album:8', album_type: 'album' }, ...extra });
+
+/** A stand-in Spotify: `search` answers each search by its type and wording; everything else succeeds. */
+function spotify(search) {
+  return vi.fn(async (url) => {
+    const address = new URL(url);
+    if (address.pathname !== '/v1/search') return new Response(null, { status: 204 });
+    return search(address.searchParams.get('type'), address.searchParams.get('q'));
+  });
+}
+const played = (fetcher) => JSON.parse(fetcher.mock.calls.find(([url]) => String(url).endsWith('/me/player/play'))[1].body);
+
+test('a named song is followed by more from the same artist, so the music does not stop after one', async () => {
+  const fetcher = spotify((type, q) => (q.startsWith('artist:') ? Response.json({ tracks: { items: [track(2), track(1), track(3)] } }) : Response.json({ tracks: { items: [track(1)] } })));
   expect(await control('tok', 'play', 'lose yourself', fetcher)).toEqual({ ok: true });
   expect(String(fetcher.mock.calls[0][0])).toContain('q=lose+yourself');
-  expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual({ uris: ['spotify:track:1'] });
+  expect(new URL(fetcher.mock.calls[1][0]).searchParams.get('q')).toBe('artist:"Eminem"');
+  // The song he asked for first, then the rest, without playing it twice.
+  expect(played(fetcher)).toEqual({ uris: ['spotify:track:1', 'spotify:track:2', 'spotify:track:3'] });
+});
+
+test('when nothing more by the artist turns up, a song carries on into its album, and a single plays alone', async () => {
+  const alone = (item) => spotify((type, q) => (q.startsWith('artist:') ? new Response('no', { status: 500 }) : Response.json({ tracks: { items: [item] } })));
+  const fromAlbum = alone(track(1));
+  await control('tok', 'play', 'lose yourself', fromAlbum);
+  expect(played(fromAlbum)).toEqual({ context_uri: 'spotify:album:8', offset: { uri: 'spotify:track:1' } });
+  const single = alone(track(1, { album: { uri: 'spotify:album:9', album_type: 'single' } }));
+  await control('tok', 'play', 'lose yourself', single);
+  expect(played(single)).toEqual({ uris: ['spotify:track:1'] });
+});
+
+test('an artist, an album or a playlist is played as itself, which keeps going on its own', async () => {
+  const fetcher = spotify((type) =>
+    Response.json({
+      artists: { items: [{ uri: 'spotify:artist:5' }] },
+      albums: { items: [{ uri: 'spotify:album:6' }] },
+      // Spotify leaves gaps in playlist results; the first real one is taken.
+      playlists: { items: [null, { uri: 'spotify:playlist:7' }] },
+    }),
+  );
+  await control('tok', 'play', 'Kendrick Lamar', fetcher, 'artist');
+  expect(new URL(fetcher.mock.calls[0][0]).searchParams.get('type')).toBe('artist');
+  expect(played(fetcher)).toEqual({ context_uri: 'spotify:artist:5' });
+
+  const album = spotify(() => Response.json({ albums: { items: [{ uri: 'spotify:album:6' }] } }));
+  await control('tok', 'play', 'good kid maad city', album, 'album');
+  expect(played(album)).toEqual({ context_uri: 'spotify:album:6' });
+
+  const playlist = spotify(() => Response.json({ playlists: { items: [null, { uri: 'spotify:playlist:7' }] } }));
+  await control('tok', 'play', 'lifting', playlist, 'playlist');
+  expect(played(playlist)).toEqual({ context_uri: 'spotify:playlist:7' });
+});
+
+test('a kind it does not know is treated as a song, and nothing found says so', async () => {
+  const fetcher = spotify((type) => Response.json({ tracks: { items: type === 'track' ? [track(1)] : [] } }));
+  await control('tok', 'play', 'lose yourself', fetcher, 'vibes');
+  expect(new URL(fetcher.mock.calls[0][0]).searchParams.get('type')).toBe('track');
+  const none = spotify(() => Response.json({ artists: { items: [] } }));
+  expect(await control('tok', 'play', 'zzzz', none, 'artist')).toEqual({ ok: false, error: 'Nothing found on Spotify for "zzzz"' });
+});
+
+test('queue adds one song after what is playing and needs a song to add', async () => {
+  const fetcher = spotify(() => Response.json({ tracks: { items: [track(4)] } }));
+  expect(await control('tok', 'queue', 'till i collapse', fetcher)).toEqual({ ok: true });
+  const [url, init] = fetcher.mock.calls.at(-1);
+  expect(init.method).toBe('POST');
+  expect(String(url)).toBe('https://api.spotify.com/v1/me/player/queue?uri=spotify%3Atrack%3A4');
+  // Only one search: a queued song does not bring more with it.
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  expect(await control('tok', 'queue', undefined, fetcher)).toEqual({ ok: false, error: 'Say which song to add' });
 });
 
 test('explains the failures he can act on', async () => {

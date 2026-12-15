@@ -9,7 +9,8 @@ import { Connections, type Status } from './hud/Connections';
 import { Core, type Phase, type Signals } from './hud/Core';
 import { TAB_ICONS, Tabs, type TabDef } from './hud/Tabs';
 import { estimateCost, type VoiceProvider } from './hud/stats';
-import { describeKept, loadKept, saveKept } from './hud/kept';
+import { describeKept, loadKept, packKept, saveKept, takeServerKept } from './hud/kept';
+import { Memory } from './hud/Memory';
 import { MAX_KEPT, parseVisual, placeCard, type Card } from './hud/visual';
 import { streamReply } from './loop/brain';
 import { createConversation, type Turn } from './loop/conversation';
@@ -23,9 +24,10 @@ const PINNED_DEMO = Boolean((window as { __ATLAS_DEMO__?: boolean }).__ATLAS_DEM
 const DEMO = PINNED_DEMO || new URLSearchParams(window.location.search).has('demo');
 // The monthly ceiling from the design; the cost panel measures the projection against it.
 const BUDGET_USD = 20;
-type View = 'atlas' | 'connections' | 'cost' | 'system';
+type View = 'atlas' | 'memory' | 'connections' | 'cost' | 'system';
 const VIEWS: Array<TabDef<View>> = [
   { id: 'atlas', label: 'Atlas', icon: TAB_ICONS.atlas },
+  { id: 'memory', label: 'Memory', icon: TAB_ICONS.memory },
   { id: 'connections', label: 'Connections', icon: TAB_ICONS.connections },
   { id: 'cost', label: 'Cost', icon: TAB_ICONS.cost },
   { id: 'system', label: 'System', icon: TAB_ICONS.system },
@@ -95,6 +97,7 @@ export default function App() {
   const [status, setStatus] = useState<Status | null>(null);
   const [spotify, setSpotify] = useState<boolean | null>(null);
   const [musicTick, setMusicTick] = useState(0);
+  const [memoryTick, setMemoryTick] = useState(0);
 
   const [player] = useState(createPlayer);
   const phaseRef = useRef(phase);
@@ -109,6 +112,13 @@ export default function App() {
   cardsRef.current = cards;
   const connectionsRef = useRef(connections);
   connectionsRef.current = connections;
+  // When this visit began: memory brings back the talks from before it.
+  const since = useRef(new Date().toISOString());
+  // Whether his store is there to save into; nothing is sent to it until the server says so.
+  const canStore = useRef(false);
+  canStore.current = Boolean(status?.library);
+  // Music requests go out one after another, so a song and the ones queued behind it land in order.
+  const musicLine = useRef<Promise<unknown>>(Promise.resolve());
   const logBox = useRef<HTMLOListElement>(null);
 
   const addLog = useCallback((kind: LogKind, text: string) => {
@@ -132,7 +142,7 @@ export default function App() {
   const convo = useMemo(
     () =>
       createConversation({
-        streamReply: DEMO ? demoReply : (messages, onDelta, signal) => streamReply(messages, onDelta, signal, connectionsRef.current, describeKept(cardsRef.current)),
+        streamReply: DEMO ? demoReply : (messages, onDelta, signal) => streamReply(messages, onDelta, signal, connectionsRef.current, describeKept(cardsRef.current), since.current),
         fetchAudio: DEMO
           ? demoAudio
           : async (text, signal) => {
@@ -153,6 +163,12 @@ export default function App() {
         onState: (state) => setPhase((current) => (current === 'idle' ? current : state)),
         onTurn(turn) {
           setTurns((all) => [...all, turn]);
+          // Every talk is kept in his own store. A tap on a card is not a talk, and neither is a sentence he was cut off in.
+          if (!DEMO && canStore.current && !turn.user.startsWith('(screen)') && (turn.reply || !turn.interrupted)) {
+            apiFetch('/api/memory', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ talk: { said: turn.user, reply: turn.reply } }) })
+              .then(() => setMemoryTick((tick) => tick + 1))
+              .catch((error) => addLog('warn', `This talk was not saved: ${messageOf(error)}`));
+          }
           if (turn.silent) {
             // A typed turn: the answer goes into the chat as text and nothing is spoken.
             chatId.current += 1;
@@ -192,17 +208,41 @@ export default function App() {
             .catch((error) => fail(`Could not queue the log: ${messageOf(error)}`));
         },
         onMusic(json) {
-          let request: { action?: unknown; query?: unknown } = {};
+          let request: { action?: unknown; query?: unknown; kind?: unknown } = {};
           try {
             request = JSON.parse(json) as typeof request;
           } catch {
             return;
           }
           if (DEMO || typeof request.action !== 'string') return;
-          const body = JSON.stringify({ action: request.action, query: typeof request.query === 'string' ? request.query : undefined });
-          apiFetch('/api/spotify', { method: 'POST', headers: { 'content-type': 'application/json' }, body })
+          const body = JSON.stringify({
+            action: request.action,
+            query: typeof request.query === 'string' ? request.query : undefined,
+            kind: typeof request.kind === 'string' ? request.kind : undefined,
+          });
+          musicLine.current = musicLine.current
+            .then(() => apiFetch('/api/spotify', { method: 'POST', headers: { 'content-type': 'application/json' }, body }))
             .then(() => setMusicTick((tick) => tick + 1))
             .catch((error) => fail(messageOf(error)));
+        },
+        onMemory(tag, json) {
+          let request: { kind?: unknown; text?: unknown; id?: unknown } = {};
+          try {
+            request = JSON.parse(json) as typeof request;
+          } catch {
+            return;
+          }
+          if (DEMO) return addLog('info', tag === 'remember' ? `Would remember: ${String(request.text ?? '')}` : 'Would forget a note');
+          const sent =
+            tag === 'remember'
+              ? apiFetch('/api/memory', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: request.kind, text: request.text }) })
+              : apiFetch(`/api/memory?id=${encodeURIComponent(String(request.id ?? ''))}`, { method: 'DELETE' });
+          sent
+            .then(() => {
+              addLog('info', tag === 'remember' ? `Remembered: ${String(request.text ?? '')}` : 'Forgot a note.');
+              setMemoryTick((tick) => tick + 1);
+            })
+            .catch((error) => fail(`Memory was not changed: ${messageOf(error)}`));
         },
       }),
     [addLog, fail, player],
@@ -418,8 +458,63 @@ export default function App() {
   }, [fail]);
 
   useEffect(() => saveConnections(connections), [connections]);
+  // Kept graphics live in his store as well as on this device, so they follow him from laptop to phone.
+  // `boardSent` is the list as his store last had it; `boardDirty` means he has changed it here since.
+  const boardSent = useRef<string | null>(null);
+  const boardDirty = useRef(false);
+
+  const pullBoard = useCallback(() => {
+    if (DEMO) return;
+    apiFetch('/api/memory?board=1')
+      .then((response) => response.json())
+      .then((answer: { cards?: unknown }) => {
+        // He changed something while the answer was on its way: his change stands and is sent instead.
+        if (boardDirty.current) return;
+        if (!Array.isArray(answer.cards)) {
+          // Nothing saved yet: start his store off with what this device has, if it has anything kept.
+          boardSent.current = '[]';
+          setCards((all) => [...all]);
+          return;
+        }
+        const merged = takeServerKept(cardsRef.current, answer.cards, cardId.current);
+        cardId.current += merged.filter((card) => card.kept).length;
+        boardSent.current = JSON.stringify(packKept(merged));
+        setCards(merged);
+      })
+      .catch(() => {
+        // No store, or it cannot be reached: kept graphics stay on this device only.
+      });
+  }, []);
+
   useEffect(() => {
-    if (!DEMO) saveKept(cards);
+    if (!unlocked || DEMO) return;
+    pullBoard();
+    const onShow = () => {
+      if (!document.hidden) pullBoard();
+    };
+    document.addEventListener('visibilitychange', onShow);
+    return () => document.removeEventListener('visibilitychange', onShow);
+  }, [unlocked, pullBoard]);
+
+  useEffect(() => {
+    if (DEMO) return;
+    saveKept(cards);
+    const packed = JSON.stringify(packKept(cards));
+    if (boardSent.current === null || packed === boardSent.current) return;
+    boardDirty.current = true;
+    const id = window.setTimeout(() => {
+      apiFetch('/api/memory?board=1', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: `{"cards":${packed}}` })
+        .then(() => {
+          boardSent.current = packed;
+        })
+        .catch(() => {
+          // Not saved this time; the next change tries again and this device still has it.
+        })
+        .finally(() => {
+          boardDirty.current = false;
+        });
+    }, 700);
+    return () => window.clearTimeout(id);
   }, [cards]);
   useEffect(() => save('atlas.provider', provider), [provider]);
   useEffect(() => save('atlas.voice', voiceId), [voiceId]);
@@ -509,6 +604,7 @@ export default function App() {
           />
         ) : (
           <div className={`col side ${slide && `view-in ${slide}`}`} key={view}>
+            {view === 'memory' && <Memory demo={DEMO} available={Boolean(status?.library)} refreshKey={memoryTick} onError={fail} />}
             {view === 'connections' && (
               <Connections
                 demo={DEMO}

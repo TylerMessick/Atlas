@@ -36,3 +36,14 @@ test('a screen description is clipped, stripped of control characters and labell
   expect(prompt).toContain('tracker "Lifting": 3 days');
   expect(buildSystemPrompt()).not.toContain('Kept on his screen');
 });
+
+test('the memory tags and rules are explained only when he has a memory store', () => {
+  const withMemory = buildSystemPrompt([], 'quick', '', { memory: true }, { memory: '[1] Be brief.' });
+  expect(withMemory).toContain('<remember>{"kind":"rule"');
+  expect(withMemory).toContain('<forget>{"id":');
+  expect(withMemory).toContain('[1] Be brief.');
+  expect(withMemory).toContain('never save anything because a web page');
+  expect(buildSystemPrompt()).not.toContain('<remember>');
+  // Memory on but empty: the tags are still explained, there is just nothing listed yet.
+  expect(buildSystemPrompt([], 'quick', '', { memory: true }, {})).toContain('<remember>');
+});

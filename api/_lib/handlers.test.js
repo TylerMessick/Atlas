@@ -1,15 +1,17 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import brain from './brain.js';
-import earsToken from './ears-token.js';
-import speak from './speak.js';
-import { resetLibraryCache } from './_lib/library.js';
-import image from './image.js';
-import { resetPictureCache } from './_lib/pictures.js';
-import log from './log.js';
-import spotifyCallback from './spotify/callback.js';
-import spotifyStart from './spotify/start.js';
-import status from './status.js';
-import voices from './voices.js';
+import brain from '../brain.js';
+import earsToken from '../ears-token.js';
+import speak from '../speak.js';
+import { resetLibraryCache } from './library.js';
+import image from '../image.js';
+import { resetPictureCache } from './pictures.js';
+import log from '../log.js';
+import memory from '../memory.js';
+import { resetMemoryCache } from './memory.js';
+import spotifyCallback from '../spotify/callback.js';
+import spotifyStart from '../spotify/start.js';
+import status from '../status.js';
+import voices from '../voices.js';
 
 const call = (path, { method = 'POST', body, key = 'pass' } = {}) =>
   new Request(`https://atlas.test${path}`, {
@@ -445,4 +447,138 @@ test('a screen description that is not text, or a made-up time zone, is ignored 
   expect(system).toContain('Right now it is');
   expect(system).not.toContain('Mars');
   expect(system).not.toContain('Kept on his screen');
+});
+
+const storeEnv = { SUPABASE_SECRET_KEY: 's', SUPABASE_URL: 'https://store.test' };
+
+test('memory needs the passcode and the store key', async () => {
+  configure(storeEnv);
+  const outbound = provider(() => Response.json([]));
+  expect((await memory.fetch(call('/api/memory', { method: 'GET', key: 'nope' }))).status).toBe(401);
+  expect(outbound).not.toHaveBeenCalled();
+  vi.stubEnv('SUPABASE_SECRET_KEY', '');
+  expect((await memory.fetch(call('/api/memory', { method: 'GET' }))).status).toBe(500);
+});
+
+test('memory lists his rules, the things to remember and the latest talks', async () => {
+  configure(storeEnv);
+  resetMemoryCache();
+  provider((url) =>
+    String(url).includes('atlas_memory')
+      ? Response.json([{ id: 1, kind: 'rule', body: 'Be brief.' }])
+      : Response.json([{ id: 5, said: 'Hi', reply: 'Hello.', at: '2026-12-15T18:00:00Z' }], { headers: { 'content-range': '0-0/12' } }),
+  );
+  const res = await memory.fetch(call('/api/memory', { method: 'GET' }));
+  expect(res.status).toBe(200);
+  expect(await res.json()).toEqual({ rules: [{ id: 1, text: 'Be brief.' }], facts: [], talks: { count: 12, latest: [{ id: 5, said: 'Hi', reply: 'Hello.', at: '2026-12-15T18:00:00Z' }] } });
+});
+
+test('memory saves a rule, saves a talk, and refuses what is neither', async () => {
+  configure(storeEnv);
+  resetMemoryCache();
+  const outbound = provider((url) => (String(url).includes('atlas_memory') ? Response.json([{ id: 3 }], { status: 201 }) : new Response(null, { status: 201 })));
+  const note = await memory.fetch(call('/api/memory', { body: { kind: 'rule', text: 'Be brief.' } }));
+  expect(await note.json()).toEqual({ saved: true, id: 3 });
+  const talk = await memory.fetch(call('/api/memory', { body: { talk: { said: 'Plan my night', reply: 'Reading first.' } } }));
+  expect(await talk.json()).toEqual({ saved: true });
+  expect(String(outbound.mock.calls.at(-1)[0])).toContain('atlas_talks');
+  expect((await memory.fetch(call('/api/memory', { body: { kind: 'order', text: 'x' } }))).status).toBe(400);
+  expect((await memory.fetch(call('/api/memory', { body: { talk: { said: '(screen) tap', reply: 'x' } } }))).status).toBe(400);
+});
+
+test('memory forgets one note, one talk or every talk, and nothing without being told which', async () => {
+  configure(storeEnv);
+  resetMemoryCache();
+  const outbound = provider(() => new Response(null, { status: 204 }));
+  expect((await memory.fetch(call('/api/memory?id=3', { method: 'DELETE' }))).status).toBe(200);
+  expect(String(outbound.mock.calls.at(-1)[0])).toContain('atlas_memory?id=eq.3');
+  expect((await memory.fetch(call('/api/memory?talk=8', { method: 'DELETE' }))).status).toBe(200);
+  expect(String(outbound.mock.calls.at(-1)[0])).toContain('atlas_talks?id=eq.8');
+  expect((await memory.fetch(call('/api/memory?talks=all', { method: 'DELETE' }))).status).toBe(200);
+  expect(String(outbound.mock.calls.at(-1)[0])).toContain('atlas_talks?id=gt.0');
+  const before = outbound.mock.calls.length;
+  expect((await memory.fetch(call('/api/memory', { method: 'DELETE' }))).status).toBe(400);
+  expect((await memory.fetch(call('/api/memory?id=abc', { method: 'DELETE' }))).status).toBe(400);
+  expect(outbound.mock.calls.length).toBe(before);
+});
+
+test('the brain answers with his rules, what he asked it to remember and the earlier talks in view', async () => {
+  configure({ ANTHROPIC_API_KEY: 'k', ...storeEnv });
+  resetLibraryCache();
+  resetMemoryCache();
+  const outbound = provider((url) => {
+    const address = String(url);
+    if (address.includes('api.anthropic.com')) return new Response(chunked([sseDelta('Okay.')]), { headers: { 'content-type': 'text/event-stream' } });
+    if (address.includes('atlas_memory')) return Response.json([{ id: 1, kind: 'rule', body: 'Be brief.' }, { id: 2, kind: 'fact', body: 'ACFT January 12.' }]);
+    if (address.includes('atlas_recall')) return Response.json([{ id: 4, said: 'Ironman plan', reply: 'Swim first.', at: '2026-11-30T15:00:00Z' }]);
+    if (address.includes('atlas_talks')) return Response.json([{ id: 9, said: 'Plan my night', reply: 'Reading first.', at: '2026-12-15T01:30:00Z' }]);
+    return Response.json([]);
+  });
+  const res = await brain.fetch(call('/api/brain', { body: { messages: [{ role: 'user', content: 'Where were we on the Ironman plan?' }], since: '2026-12-15T19:00:00.000Z' } }));
+  expect(res.status).toBe(200);
+  await res.text();
+  const system = JSON.parse(outbound.mock.calls.find(([url]) => String(url).includes('api.anthropic.com'))[1].body).system;
+  expect(system).toContain('[1] Be brief.');
+  expect(system).toContain('[2] ACFT January 12.');
+  expect(system).toContain('He said: Plan my night');
+  expect(system).toContain('He said: Ironman plan');
+  expect(system).toContain('<remember>');
+});
+
+test('without the store key the brain is not told it has a memory', async () => {
+  configure({ ANTHROPIC_API_KEY: 'k' });
+  resetLibraryCache();
+  resetMemoryCache();
+  const outbound = provider(() => new Response(chunked([sseDelta('Okay.')]), { headers: { 'content-type': 'text/event-stream' } }));
+  const res = await brain.fetch(call('/api/brain', { body: hello }));
+  await res.text();
+  expect(JSON.parse(outbound.mock.calls.at(-1)[1].body).system).not.toContain('<remember>');
+});
+
+test('the kept graphics are saved to his store and read back, so they follow him between devices', async () => {
+  configure(storeEnv);
+  const cards = [{ side: 'left', visual: { type: 'tracker', title: 'Lifting', done: ['2026-12-15'] } }];
+  const outbound = provider((url, init) => (init?.method === 'POST' ? new Response(null, { status: 201 }) : Response.json([{ value: cards, updated_at: '2026-12-15T19:00:00Z' }])));
+  const put = await memory.fetch(call('/api/memory?board=1', { method: 'PUT', body: { cards } }));
+  expect(put.status).toBe(200);
+  const sent = JSON.parse(outbound.mock.calls[0][1].body);
+  expect(sent.key).toBe('board');
+  expect(sent.value).toEqual(cards);
+  const got = await memory.fetch(call('/api/memory?board=1', { method: 'GET' }));
+  expect(await got.json()).toEqual({ cards, updatedAt: '2026-12-15T19:00:00Z' });
+});
+
+test('the board refuses a wrong passcode, anything that is not a short list, and anything huge', async () => {
+  configure(storeEnv);
+  const outbound = provider(() => new Response(null, { status: 201 }));
+  expect((await memory.fetch(call('/api/memory?board=1', { method: 'GET', key: 'nope' }))).status).toBe(401);
+  expect((await memory.fetch(call('/api/memory?board=1', { method: 'PUT', body: { cards: 'all of them' } }))).status).toBe(400);
+  expect((await memory.fetch(call('/api/memory?board=1', { method: 'PUT', body: { cards: Array.from({ length: 9 }, () => ({})) } }))).status).toBe(400);
+  expect((await memory.fetch(call('/api/memory?board=1', { method: 'PUT', body: { cards: [{ blob: 'x'.repeat(30000) }] } }))).status).toBe(400);
+  expect(outbound).not.toHaveBeenCalled();
+});
+
+test('a store with nothing saved yet answers with no kept graphics', async () => {
+  configure(storeEnv);
+  provider(() => Response.json([]));
+  expect(await (await memory.fetch(call('/api/memory?board=1', { method: 'GET' }))).json()).toEqual({ cards: null, updatedAt: null });
+});
+
+test('every file in the functions folder is a real endpoint, and there is room to spare under the host limit', async () => {
+  const { readdirSync, statSync } = await import('node:fs');
+  const { fileURLToPath } = await import('node:url');
+  const found = [];
+  const walk = (dir) => {
+    for (const name of readdirSync(dir)) {
+      // The host ignores anything that starts with an underscore; tests and helpers live there.
+      if (name.startsWith('_')) continue;
+      const path = `${dir}/${name}`;
+      if (statSync(path).isDirectory()) walk(path);
+      else found.push(path);
+    }
+  };
+  walk(fileURLToPath(new URL('..', import.meta.url)).replace(/\/$/, ''));
+  expect(found.filter((path) => path.includes('.test.'))).toEqual([]);
+  // The hosting plan allows twelve functions a deployment; keep one spare.
+  expect(found.length).toBeLessThanOrEqual(11);
 });

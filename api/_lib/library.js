@@ -15,6 +15,11 @@ export function libraryKey(env = process.env) {
   return env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY || '';
 }
 
+/** Where his store lives. The address is not a secret. */
+export function storeUrl(env = process.env) {
+  return (env.SUPABASE_URL || DEFAULT_URL).replace(/\/+$/, '');
+}
+
 /** The synced records as one block of text for the prompt, clipped so it fits in every question. */
 export function formatLibrary(rows) {
   const text = (Array.isArray(rows) ? rows : [])

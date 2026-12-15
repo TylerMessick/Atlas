@@ -11,6 +11,8 @@ export async function streamReply(
   connections: Connection[] = [],
   /** What is kept on his screen, a line each, so the brain can name those graphics exactly. */
   screen = '',
+  /** When this visit began. Memory brings back the talks from before it; the ones since are already in `messages`. */
+  since = '',
 ): Promise<string> {
   let zone = '';
   try {
@@ -21,7 +23,7 @@ export async function streamReply(
   const response = await apiFetch('/api/brain', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ messages, ...(connections.length ? { connections } : {}), ...(zone ? { zone } : {}), ...(screen ? { screen } : {}) }),
+    body: JSON.stringify({ messages, ...(connections.length ? { connections } : {}), ...(zone ? { zone } : {}), ...(screen ? { screen } : {}), ...(since ? { since } : {}) }),
     signal,
   });
   if (!response.body) return '';

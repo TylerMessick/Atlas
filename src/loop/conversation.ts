@@ -38,6 +38,8 @@ export interface ConversationDeps {
   onLog?(json: string): void;
   /** A request to play, pause or skip music, as raw JSON. Optional; the page passes it to Spotify. */
   onMusic?(json: string): void;
+  /** A rule or fact to keep, or one to drop, as raw JSON. Optional; the page passes it to his memory store. */
+  onMemory?(tag: 'remember' | 'forget', json: string): void;
 }
 
 export interface Conversation {
@@ -191,7 +193,8 @@ export function createConversation(deps: ConversationDeps): Conversation {
           turn.blocks.push(`<${tag}>${json}</${tag}>`);
           if (tag === 'visual') deps.onVisual?.(json);
           else if (tag === 'log') deps.onLog?.(json);
-          else deps.onMusic?.(json);
+          else if (tag === 'music') deps.onMusic?.(json);
+          else deps.onMemory?.(tag, json);
         },
       );
 

@@ -2,6 +2,7 @@ import { checkPasscode } from './_lib/auth.js';
 import { cleanConnections } from './_lib/connections.js';
 import { json, readJson, upstreamError } from './_lib/http.js';
 import { libraryKey, loadLibrary } from './_lib/library.js';
+import { cleanSince, formatMemory, loadMemory } from './_lib/memory.js';
 import { BRAIN_MODEL, DEEP_MODEL, MCP_BETA, WEB_SEARCH_TOOL, buildSystemPrompt, cleanMessages, cleanScreen, replyTokens, todayLine } from './_lib/prompt.js';
 import { routed, wantsDepth } from './_lib/route.js';
 import { spotifyConfigured } from './_lib/spotify.js';
@@ -68,9 +69,11 @@ function toStream(pieces) {
 }
 
 /**
- * POST {messages, connections?, zone?, screen?} -> the reply as a plain text
- * stream. The quick model answers unless he asks for depth or it hands the turn
- * over. `zone` is his time zone and `screen` describes what is kept on his board.
+ * POST {messages, connections?, zone?, screen?, since?} -> the reply as a plain
+ * text stream. The quick model answers unless he asks for depth or it hands the
+ * turn over. `zone` is his time zone, `screen` describes what is kept on his
+ * board, and `since` is when this visit began, so memory brings back only what
+ * came before it.
  */
 export default {
   async fetch(request) {
@@ -87,10 +90,12 @@ export default {
     if (!connections) return json(400, { error: 'Connections are not valid' });
 
     const tier = wantsDepth(messages[messages.length - 1].content) ? 'deep' : 'quick';
-    const library = await loadLibrary();
-    // Logging needs the same store key as the records, so offer it only when that key is set.
-    const can = { log: Boolean(libraryKey()), music: spotifyConfigured(), web: process.env.ATLAS_WEB_SEARCH !== 'off' };
-    const more = { today: todayLine(new Date(), body?.zone), screen: cleanScreen(body?.screen) };
+    // Logging and memory need the same store key as the records, so offer them only when that key is set.
+    const stored = Boolean(libraryKey());
+    const can = { log: stored, memory: stored, music: spotifyConfigured(), web: process.env.ATLAS_WEB_SEARCH !== 'off' };
+    const question = messages[messages.length - 1].content;
+    const [library, memory] = await Promise.all([loadLibrary(), stored ? loadMemory({ since: cleanSince(body?.since), question }) : null]);
+    const more = { today: todayLine(new Date(), body?.zone), screen: cleanScreen(body?.screen), memory: memory ? formatMemory(memory, body?.zone) : '' };
     const upstream = await ask(key, tier, messages, connections, library, can, more, request.signal);
     if (!upstream.ok || !upstream.body) return upstreamError(upstream, 'Claude');
 

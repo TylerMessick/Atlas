@@ -49,7 +49,8 @@ figure {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 12px 14px;
+  /* On an iPhone the page runs under the status bar, the rounded corners and the home bar; keep clear of them. */
+  padding: max(12px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
   text-transform: uppercase;
 }
 
@@ -522,6 +523,10 @@ select {
   display: flex;
   flex-direction: column;
   min-height: 0;
+  /* Holding a finger on the figure does nothing: no text selection and no picture pop-up. */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .core-stage {
@@ -541,6 +546,9 @@ select {
   transition: filter 0.5s;
   user-select: none;
   -webkit-user-drag: none;
+  /* Touches pass through to the stage, so a long press never opens the picture itself. */
+  pointer-events: none;
+  -webkit-touch-callout: none;
 }
 
 .phase-listening .core-art {
@@ -1222,6 +1230,8 @@ select {
   object-fit: cover;
   border: 1px solid var(--line);
   box-shadow: 0 0 14px rgba(77, 163, 255, 0.28);
+  pointer-events: none;
+  -webkit-touch-callout: none;
 }
 
 .music .artist,
@@ -1484,12 +1494,122 @@ select {
   color: var(--bright);
 }
 
+/* Memory: his rules, the things to remember, and the talks. */
+.mem-notes,
+.mem-talks {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+}
+
+.mem-notes li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--line-soft);
+  animation: rise 0.35s ease-out both;
+}
+
+.mem-notes span,
+.mem-talks p {
+  text-transform: none;
+  letter-spacing: 0.02em;
+  font-size: 15.5px;
+  line-height: 1.25;
+  color: var(--bright);
+  overflow-wrap: anywhere;
+}
+
+.mem-notes button,
+.mem-talks button {
+  flex: none;
+  padding: 1px 8px;
+  font-size: 11.5px;
+  letter-spacing: 0.14em;
+  border-color: transparent;
+  background: none;
+  color: var(--dim);
+}
+
+.mem-notes button:hover,
+.mem-talks button:hover,
+.mem-notes button:focus-visible,
+.mem-talks button:focus-visible {
+  color: #ffdcdc;
+  border-color: var(--bad);
+}
+
+.mem-add {
+  display: flex;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 4px;
+}
+
+.mem-add input {
+  flex: 1;
+  min-width: 0;
+  text-transform: none;
+  letter-spacing: 0.02em;
+}
+
+.mem-talks {
+  gap: 8px;
+  min-height: 0;
+  overflow: auto;
+}
+
+.mem-talks li {
+  padding-bottom: 7px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.mem-talks .at {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 11.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+.mem-talks .you {
+  color: var(--ink);
+}
+
+.mem-talks .you::before {
+  content: 'You  ';
+  color: var(--dim);
+  font-size: 11.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.mem-talks .atlas::before {
+  content: 'Atlas  ';
+  color: var(--blue);
+  font-size: 11.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+button.danger {
+  border-color: var(--bad);
+  color: #ffdcdc;
+  background: rgba(120, 24, 24, 0.4);
+}
+
 /* Typing: a small tab in the bottom-left corner that opens a text chat. */
 .chat-tab,
 .chat {
   position: fixed;
-  left: 14px;
-  bottom: 14px;
+  left: max(14px, env(safe-area-inset-left));
+  bottom: max(14px, env(safe-area-inset-bottom));
   z-index: 5;
 }
 

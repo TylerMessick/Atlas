@@ -1,5 +1,5 @@
-const TAGS = ['visual', 'log', 'music'] as const;
-/** The blocks the brain may add after its spoken words: a graphic for the screen, a request to log something. */
+const TAGS = ['visual', 'log', 'music', 'remember', 'forget'] as const;
+/** The blocks the brain may add after its spoken words: a graphic, something to log, music to play, a thing to remember or forget. */
 export type BlockTag = (typeof TAGS)[number];
 const OPENS = TAGS.map((tag) => `<${tag}>`);
 const LONGEST_OPEN = Math.max(...OPENS.map((open) => open.length));

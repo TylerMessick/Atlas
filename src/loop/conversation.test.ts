@@ -410,3 +410,23 @@ test('stopping the call never carries half a sentence into the next one', async 
   await tick();
   expect(h.sent[1].at(-1)).toEqual({ role: 'user', content: 'What time is it' });
 });
+
+test('a request to remember or forget reaches the page and stays in the conversation so the brain knows it asked', async () => {
+  const asked: Array<[string, string]> = [];
+  const h = harness({ onMemory: (tag, json) => asked.push([tag, json]) });
+  void h.convo.handleCommitted('Remember my ACFT is on January 12');
+  await tick();
+  h.replies[0].say('Got it.\n<remember>{"kind":"fact","text":"ACFT is on January 12."}</remember>');
+  h.replies[0].finish();
+  await tick();
+  h.audio.at(-1)!.arrive();
+  await tick();
+  h.clips.at(-1)!.end();
+  await tick();
+  expect(asked).toEqual([['remember', '{"kind":"fact","text":"ACFT is on January 12."}']]);
+  expect(h.events.filter((e) => e.startsWith('sentence:'))).toEqual(['sentence:Got it.']);
+
+  void h.convo.handleCommitted('Thanks');
+  await tick();
+  expect(h.sent[1][1].content).toContain('<remember>');
+});

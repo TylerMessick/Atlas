@@ -70,7 +70,8 @@ export function Core(props: {
         gr,
         fx: gx,
         fy: top + h * 0.53,
-        fr: Math.min(s.width * 0.49, h * 0.47),
+        // The side ticks reach a little past the ring, so leave them room inside the stage instead of letting the edge cut them.
+        fr: Math.min(s.width * 0.46, h * 0.47),
       };
       setHit({ left: gx - gr, top: gy - gr, size: gr * 2 });
     };
@@ -244,7 +245,7 @@ export function Core(props: {
   return (
     <div className={`core phase-${phase}`}>
       <div className="core-stage" ref={stage}>
-        <img ref={art} className="core-art" src="/atlas-core.avif" alt="Atlas kneeling, holding the globe on his shoulders" />
+        <img ref={art} className="core-art" src="/atlas-core.avif" alt="Atlas kneeling, holding the globe on his shoulders" draggable={false} />
         <canvas ref={canvas} className="core-fx" aria-hidden="true" />
         <button
           type="button"

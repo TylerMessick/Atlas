@@ -80,3 +80,19 @@ test('hands over a music request under its own tag', () => {
   splitter.flush();
   expect(blocks).toEqual([['music', '{"action":"pause"}']]);
 });
+
+test('keeps a request to remember or forget out of speech and hands it over by name', () => {
+  const blocks: Array<[string, string]> = [];
+  const text: string[] = [];
+  const splitter = createReplySplitter(
+    (t) => text.push(t),
+    (tag, body) => blocks.push([tag, body]),
+  );
+  for (const delta of ['Got it.\n<rem', 'ember>{"kind":"rule","text":"Be brief."}</remember>\n<forget>{"id":4}</for', 'get>']) splitter.push(delta);
+  splitter.flush();
+  expect(text.join('')).toBe('Got it.\n');
+  expect(blocks).toEqual([
+    ['remember', '{"kind":"rule","text":"Be brief."}'],
+    ['forget', '{"id":4}'],
+  ]);
+});

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { describeKept, packKept, unpackKept } from './kept';
+import { describeKept, packKept, takeServerKept, unpackKept } from './kept';
 import type { Card } from './visual';
 
 const today = new Date(2026, 11, 15, 12);
@@ -44,4 +44,21 @@ test('tells the brain what is kept on his screen, in a line each', () => {
     'tracker "Lifting": 3 days in a row, 3 marked this month, today is marked\nlist "Packing"',
   );
   expect(describeKept([cards[1]], today)).toBe('');
+});
+
+test('what his store holds replaces the kept graphics on this device and leaves the passing ones alone', () => {
+  const server = [{ side: 'right', visual: { type: 'tracker', title: 'Reading', done: ['2026-12-14'] } }];
+  const merged = takeServerKept(cards, server, 20, today);
+  expect(merged).toEqual([
+    { id: 21, side: 'right', kept: true, visual: { type: 'tracker', title: 'Reading', done: ['2026-12-14'] } },
+    cards[1],
+  ]);
+  // An empty store means nothing is kept any more.
+  expect(takeServerKept(cards, [], 20, today)).toEqual([cards[1]]);
+});
+
+test('a passing graphic with the same title as one from the store gives way to it', () => {
+  const local: Card[] = [{ id: 3, side: 'left', visual: { type: 'tracker', title: 'reading', done: [] } }];
+  const server = [{ side: 'right', visual: { type: 'tracker', title: 'Reading', done: ['2026-12-14'] } }];
+  expect(takeServerKept(local, server, 5, today).map((card) => card.id)).toEqual([6]);
 });
