@@ -98,6 +98,22 @@ test('reports a finished turn with exact latency numbers', async () => {
   expect(h.states()).toEqual(['thinking', 'speaking', 'listening']);
 });
 
+test('reports latency in whole milliseconds', async () => {
+  const h = harness();
+  void h.convo.handleCommitted('Plan my night');
+  await tick();
+  h.advance(300.4);
+  h.replies[0].say('Start with the reading for tomorrow. ');
+  h.advance(450.3);
+  h.audio[0].arrive();
+  await tick();
+  h.replies[0].finish();
+  h.clips[0].end();
+  await tick();
+  expect(h.turns[0].firstTokenMs).toBe(300);
+  expect(h.turns[0].firstAudioMs).toBe(751);
+});
+
 test('sends what he said to the brain as the user turn', async () => {
   const h = harness();
   void h.convo.handleCommitted('  Plan my night  ');

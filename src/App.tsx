@@ -1,0 +1,602 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { apiFetch, getPasscode, setPasscode } from './api';
+import { Bars, Gauge, Histogram, LineChart, Meter, Panel, Trace } from './hud/charts';
+import { Core, type Phase, type Signals } from './hud/Core';
+import { TARGET_MS, computeStats, estimateCost, type VoiceProvider } from './hud/stats';
+import { streamReply } from './loop/brain';
+import { createConversation, type Turn } from './loop/conversation';
+import { demoAudio, demoEars, demoLevels, demoPlay, demoReply } from './loop/demo';
+import type { Ears, EarsHandlers } from './loop/ears';
+import { createPlayer } from './loop/player';
+
+const DEMO = new URLSearchParams(window.location.search).has('demo');
+// The monthly ceiling from the design; the cost panel measures the projection against it.
+const BUDGET_USD = 20;
+const TABS = ['Overview', 'Schedule', 'Training', 'Tasks', 'Briefing'];
+const SPEED_LABELS = ['Fast', 'Good', 'Slow', 'Too slow'];
+const PHASE_LABEL = { idle: 'Standing by', listening: 'Listening', thinking: 'Thinking', speaking: 'Speaking' } as const;
+
+type LogKind = 'info' | 'heard' | 'atlas' | 'turn' | 'warn' | 'error';
+interface LogLine {
+  id: number;
+  at: number;
+  kind: LogKind;
+  text: string;
+}
+const LOG_LABEL: Record<LogKind, string> = { info: 'System', heard: 'You', atlas: 'Atlas', turn: 'Timing', warn: 'Notice', error: 'Error' };
+
+const saved = (key: string) => {
+  try {
+    return localStorage.getItem(key) ?? '';
+  } catch {
+    return '';
+  }
+};
+const save = (key: string, value: string) => {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Storage refused: the setting lasts for this page load only.
+  }
+};
+const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour12: false });
+const mmss = (s: number) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const money = (n: number) => (n === 0 ? '$0.00' : n < 0.01 ? 'under 1\u00a2' : `$${n.toFixed(2)}`);
+const ms = (n: number | null) => (n === null ? '--' : `${n} ms`);
+const TARGET_LABEL = `${TARGET_MS / 1000} second`;
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+export default function App() {
+  const [unlocked, setUnlocked] = useState(DEMO || getPasscode() !== '');
+  const [gateError, setGateError] = useState('');
+  const [phase, setPhase] = useState<Phase>('idle');
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [log, setLog] = useState<LogLine[]>([]);
+  const [partial, setPartial] = useState('');
+  const [caption, setCaption] = useState('');
+  const [error, setError] = useState('');
+  const [provider, setProvider] = useState<VoiceProvider>(saved('atlas.provider') === 'fish' ? 'fish' : 'elevenlabs');
+  const [voiceId, setVoiceId] = useState(saved('atlas.voice'));
+  const [fishVoice, setFishVoice] = useState(saved('atlas.fishVoice'));
+  const [voices, setVoices] = useState<Array<{ id: string; name: string }>>([]);
+  const [speechChars, setSpeechChars] = useState(0);
+  const [liveSecs, setLiveSecs] = useState(0);
+  const [now, setNow] = useState(Date.now());
+
+  const [player] = useState(createPlayer);
+  const phaseRef = useRef(phase);
+  phaseRef.current = phase;
+  const settings = useRef({ provider, voiceId, fishVoice });
+  settings.current = { provider, voiceId, fishVoice };
+  const ears = useRef<Ears | null>(null);
+  const micNode = useRef<AnalyserNode | null>(null);
+  const logId = useRef(0);
+  const logBox = useRef<HTMLOListElement>(null);
+
+  const addLog = useCallback((kind: LogKind, text: string) => {
+    logId.current += 1;
+    const line = { id: logId.current, at: Date.now(), kind, text };
+    setLog((lines) => [...lines.slice(-199), line]);
+  }, []);
+
+  const fail = useCallback(
+    (message: string) => {
+      setError(message);
+      addLog('error', message);
+      if (message === 'Wrong passcode') {
+        setUnlocked(false);
+        setGateError('That passcode was refused.');
+      }
+    },
+    [addLog],
+  );
+
+  const convo = useMemo(
+    () =>
+      createConversation({
+        streamReply: DEMO ? demoReply : streamReply,
+        fetchAudio: DEMO
+          ? demoAudio
+          : async (text, signal) => {
+              const s = settings.current;
+              const voice = s.provider === 'fish' ? s.fishVoice : s.voiceId;
+              const response = await apiFetch('/api/speak', {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({ text, provider: s.provider, voiceId: voice.trim() || undefined }),
+                signal,
+              });
+              return response.blob();
+            },
+        play: DEMO ? demoPlay : (blob, signal) => player.play(blob, signal),
+        now: () => performance.now(),
+        // A reply that finishes after Stop must not flip the globe back on.
+        onState: (state) => setPhase((current) => (current === 'idle' ? current : state)),
+        onTurn(turn) {
+          setTurns((all) => [...all, turn]);
+          const tail = turn.interrupted ? ', interrupted' : '';
+          addLog('turn', turn.firstAudioMs === null ? `No answer spoken${tail}` : `Answered in ${turn.firstAudioMs} ms${tail}`);
+          if (turn.reply) addLog('atlas', turn.reply);
+        },
+        onError: fail,
+        onSentence(sentence) {
+          setCaption(sentence);
+          setSpeechChars((chars) => chars + sentence.length);
+        },
+      }),
+    [addLog, fail, player],
+  );
+
+  // Bumped on every start and stop, so a start that is still connecting can tell it was cancelled.
+  const run = useRef(0);
+
+  const stop = useCallback(() => {
+    run.current += 1;
+    convo.stop();
+    ears.current?.close();
+    ears.current = null;
+    micNode.current = null;
+    demoLevels.mic = 0;
+    demoLevels.voice = 0;
+    setPhase('idle');
+    setPartial('');
+  }, [convo]);
+
+  const start = useCallback(async () => {
+    setError('');
+    setCaption('');
+    if (!DEMO) player.unlock(); // has to happen inside the tap
+    run.current += 1;
+    const thisRun = run.current;
+    setPhase('listening');
+    const handlers: EarsHandlers = {
+      onPartial(text) {
+        setPartial(text);
+        convo.handlePartial(text);
+      },
+      onCommitted(text) {
+        setPartial('');
+        if (!text.trim()) return;
+        addLog('heard', text.trim());
+        void convo.handleCommitted(text);
+      },
+      onError: fail,
+      onClosed() {
+        addLog('warn', 'Ears disconnected. Tap the globe to reconnect.');
+        stop();
+      },
+    };
+    try {
+      // The live-transcription SDK is the heavy part of the page; load it only when a real call starts.
+      const opened = DEMO
+        ? demoEars(handlers, () => phaseRef.current !== 'listening')
+        : await (await import('./loop/ears')).startEars(handlers);
+      if (run.current !== thisRun) return opened.close();
+      ears.current = opened;
+      addLog('info', DEMO ? 'Demo conversation started: simulated, no sound.' : 'Listening.');
+      if (DEMO) return;
+      // The microphone track appears once the browser grants it; tap it for the input waveform.
+      let tries = 0;
+      const poll = window.setInterval(() => {
+        tries += 1;
+        const track = ears.current?.track();
+        if (track) micNode.current = player.tapMic(track);
+        if (track || tries > 30 || !ears.current) window.clearInterval(poll);
+      }, 300);
+    } catch (error) {
+      if (run.current !== thisRun) return;
+      stop();
+      fail(messageOf(error));
+    }
+  }, [addLog, convo, fail, player, stop]);
+
+  const toggle = useCallback(() => {
+    if (phaseRef.current === 'idle') void start();
+    else stop();
+  }, [start, stop]);
+
+  const signals = useMemo<Signals>(() => {
+    const buffer = new Uint8Array(512);
+    const level = (node: AnalyserNode | null) => {
+      if (!node) return 0;
+      node.getByteTimeDomainData(buffer);
+      let sum = 0;
+      for (let i = 0; i < buffer.length; i += 1) {
+        const d = (buffer[i] - 128) / 128;
+        sum += d * d;
+      }
+      return Math.min(1, Math.sqrt(sum / buffer.length) * 3.5);
+    };
+    return {
+      mic: () => (DEMO ? demoLevels.mic : level(micNode.current)),
+      voice: () => (DEMO ? demoLevels.voice : level(player.voice())),
+    };
+  }, [player]);
+  const combined = useCallback(() => Math.max(signals.mic(), signals.voice()), [signals]);
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setNow(Date.now());
+      if (phaseRef.current !== 'idle') setLiveSecs((s) => s + 1);
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  useEffect(() => {
+    if (!unlocked || DEMO) return;
+    let cancelled = false;
+    apiFetch('/api/voices')
+      .then((response) => response.json())
+      .then((list) => {
+        if (!cancelled && Array.isArray(list)) setVoices(list);
+      })
+      .catch((error) => {
+        if (cancelled) return;
+        const message = messageOf(error);
+        if (message === 'Wrong passcode') fail(message);
+        else addLog('warn', `Voice list unavailable: ${message}`);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [unlocked, addLog, fail]);
+
+  useEffect(() => save('atlas.provider', provider), [provider]);
+  useEffect(() => save('atlas.voice', voiceId), [voiceId]);
+  useEffect(() => save('atlas.fishVoice', fishVoice), [fishVoice]);
+
+  useEffect(() => {
+    const box = logBox.current;
+    if (box) box.scrollTop = box.scrollHeight;
+  }, [log]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const tag = (event.target as HTMLElement | null)?.tagName ?? '';
+      if (event.code !== 'Space' || /INPUT|SELECT|TEXTAREA|BUTTON|A/.test(tag)) return;
+      event.preventDefault();
+      toggle();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [toggle]);
+
+  useEffect(() => stop, [stop]);
+
+  const stats = computeStats(turns);
+  const cost = estimateCost({ speechChars, provider, sessionSeconds: liveSecs, turns: turns.length });
+  const answered = turns.map((t) => t.firstAudioMs).filter((v): v is number => v !== null);
+  const late = stats.lastMs !== null && stats.lastMs > TARGET_MS;
+  const talk = stats.heardWords + stats.spokenWords;
+  const youPct = talk ? Math.round((stats.heardWords / talk) * 100) : null;
+  const overBudget = cost.monthAt30Min !== null && cost.monthAt30Min > BUDGET_USD;
+  const h = stats.histogram;
+  const speedMix = [h[0] + h[1], h[2], h[3] + h[4], h[5]];
+
+  return (
+    <div className={`hud phase-${phase}`}>
+      <header className="top">
+        <div className="brand">
+          <svg viewBox="0 0 40 40" aria-hidden="true">
+            <path d="M20 3 35 11.5v17L20 37 5 28.5v-17Z M20 3v12 M5 11.5 20 20l15-8.5 M20 20v17 M12.5 15.7v9.6L20 29.5l7.5-4.2v-9.6" fill="none" stroke="currentColor" strokeWidth="1.6" />
+          </svg>
+          <div>
+            <h1>Atlas</h1>
+            <p className="status">
+              <b>{PHASE_LABEL[phase]}</b>
+              {DEMO && <em>Demo, simulated</em>}
+            </p>
+          </div>
+        </div>
+        <dl className="readline">
+          <div>
+            <dt>First sound</dt>
+            <dd>{ms(stats.lastMs)}</dd>
+          </div>
+          <div>
+            <dt>Typical</dt>
+            <dd>{ms(stats.medianMs)}</dd>
+          </div>
+          <div>
+            <dt>Exchanges</dt>
+            <dd>{stats.turns}</dd>
+          </div>
+        </dl>
+        <div className="top-right">
+          <nav className="tabs" aria-label="Sections">
+            {TABS.map((tab, i) => (
+              <button key={tab} type="button" className={i === 0 ? 'on' : ''} disabled={i !== 0} title={i === 0 ? undefined : 'Not connected yet'}>
+                {tab}
+              </button>
+            ))}
+          </nav>
+          <p className="clock">
+            <span>{new Date(now).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>
+            <span>Session {mmss(liveSecs)}</span>
+          </p>
+        </div>
+      </header>
+
+      {error && (
+        <div className="alert" role="alert">
+          <span>{error}</span>
+          <button type="button" onClick={() => setError('')}>
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      <main className="grid">
+        <div className="col">
+          <Panel title="Reflex">
+            <div className="split">
+              <div>
+                <p className="kv">Your voice</p>
+                <Trace read={signals.mic} label="Live microphone level" />
+                <p className="kv gap">Recent answers</p>
+                <Bars values={answered} label="Response time of recent turns" />
+              </div>
+              <div>
+                <p className="big">
+                  <span className={late ? 'warn' : ''}>{stats.lastMs ?? '--'}</span> ms to first sound
+                </p>
+                <p className="kv">Target {TARGET_LABEL}</p>
+                <p className="kv gap">
+                  On target {stats.withinTargetPct !== null && <b>{stats.withinTargetPct}%</b>}
+                </p>
+                <Meter pct={stats.withinTargetPct} tone={stats.withinTargetPct !== null && stats.withinTargetPct < 70 ? 'warn' : 'line'} />
+              </div>
+            </div>
+          </Panel>
+
+          <Panel title="Response history" className="fit">
+            <div className="pair">
+              <figure>
+                <figcaption>Each answer, in milliseconds</figcaption>
+                <LineChart
+                  label="First word and first audio time for each turn"
+                  series={[
+                    { name: 'First word', values: turns.map((t) => t.firstTokenMs), color: '#5aa6ee' },
+                    { name: 'First audio', values: turns.map((t) => t.firstAudioMs), color: '#e6f5ff' },
+                  ]}
+                />
+              </figure>
+              <figure>
+                <figcaption>Speed mix</figcaption>
+                <Histogram values={speedMix} labels={SPEED_LABELS} lateFrom={2} label="How many answers were fast, good, slow or too slow" />
+              </figure>
+            </div>
+            <div className="gauges">
+              <Gauge value={stats.firstTokenMedianMs} max={2000} label="First word" />
+              <Gauge value={stats.medianMs} max={2000} label="Typical" />
+              <Gauge value={stats.lastMs} max={2000} label="Latest" />
+            </div>
+          </Panel>
+
+          <Panel title="Signal">
+            <div className="pair fill">
+              <figure>
+                <figcaption>You</figcaption>
+                <Trace read={signals.mic} label="Your voice level" />
+              </figure>
+              <figure>
+                <figcaption>Atlas</figcaption>
+                <Trace read={signals.voice} color="#e6f5ff" label="Atlas voice level" />
+              </figure>
+            </div>
+            <dl className="facts">
+              <div>
+                <dt>Words heard</dt>
+                <dd>{stats.heardWords}</dd>
+              </div>
+              <div>
+                <dt>Words spoken</dt>
+                <dd>{stats.spokenWords}</dd>
+              </div>
+              <div>
+                <dt>Interruptions</dt>
+                <dd>{stats.interruptions}</dd>
+              </div>
+            </dl>
+            <p className="kv between">
+              <span>Talk share</span>
+              {youPct !== null && (
+                <span>
+                  You <b>{youPct}%</b> &nbsp; Atlas <b>{100 - youPct}%</b>
+                </span>
+              )}
+            </p>
+            <Meter pct={youPct} />
+          </Panel>
+        </div>
+
+        <Core phase={phase} signals={signals} onToggle={toggle} partial={partial} caption={caption} />
+
+        <div className="col">
+          <Panel title="Voice" className="fit">
+            <div className="seg" role="group" aria-label="Voice provider">
+              <button type="button" className={provider === 'elevenlabs' ? 'on' : ''} aria-pressed={provider === 'elevenlabs'} onClick={() => setProvider('elevenlabs')}>
+                ElevenLabs
+              </button>
+              <button type="button" className={provider === 'fish' ? 'on' : ''} aria-pressed={provider === 'fish'} onClick={() => setProvider('fish')}>
+                Fish Audio
+              </button>
+            </div>
+            {provider === 'elevenlabs' ? (
+              <div className="pair">
+                <label className="field">
+                  Voice
+                  <select value={voices.some((v) => v.id === voiceId) ? voiceId : ''} onChange={(e) => setVoiceId(e.target.value)}>
+                    <option value="">{voiceId && !voices.some((v) => v.id === voiceId) ? 'Pasted ID' : 'Mark Boulder (default)'}</option>
+                    {voices.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="field">
+                  Or paste a voice ID
+                  <input value={voiceId} onChange={(e) => setVoiceId(e.target.value)} placeholder="ElevenLabs voice ID" spellCheck={false} />
+                </label>
+              </div>
+            ) : (
+              <label className="field">
+                Fish voice ID (blank uses Fish's default)
+                <input value={fishVoice} onChange={(e) => setFishVoice(e.target.value)} placeholder="Fish Audio voice ID" spellCheck={false} />
+              </label>
+            )}
+            <dl className="facts">
+              <div>
+                <dt>Session</dt>
+                <dd>{mmss(liveSecs)}</dd>
+              </div>
+              <div>
+                <dt>Exchanges</dt>
+                <dd>{stats.turns}</dd>
+              </div>
+              <div>
+                <dt>Characters</dt>
+                <dd>{speechChars}</dd>
+              </div>
+            </dl>
+            <p className="hint">A voice change applies from Atlas's next sentence.</p>
+          </Panel>
+
+          <Panel title="Cost" className="fit">
+            <table className="cost">
+              <tbody>
+                <tr>
+                  <th scope="row">Voice</th>
+                  <td>{speechChars} characters</td>
+                  <td>{money(cost.voice)}</td>
+                </tr>
+                <tr>
+                  <th scope="row">Ears</th>
+                  <td>{mmss(liveSecs)} listening</td>
+                  <td>{money(cost.ears)}</td>
+                </tr>
+                <tr>
+                  <th scope="row">Brain</th>
+                  <td>{turns.length} exchanges</td>
+                  <td>{money(cost.brain)}</td>
+                </tr>
+                <tr className="sum">
+                  <th scope="row">Session</th>
+                  <td />
+                  <td>{money(cost.total)}</td>
+                </tr>
+              </tbody>
+            </table>
+            <p className="kv gap between">
+              <span>A month at 30 minutes a day</span>
+              {cost.monthAt30Min === null ? (
+                <span>After 30 seconds of talk</span>
+              ) : (
+                <span>
+                  <b className={overBudget ? 'warn' : ''}>${cost.monthAt30Min.toFixed(0)}</b> of ${BUDGET_USD}
+                </span>
+              )}
+            </p>
+            <Meter pct={cost.monthAt30Min === null ? null : (cost.monthAt30Min / BUDGET_USD) * 100} tone={overBudget ? 'warn' : 'ok'} />
+            <p className="hint">Estimate from published rates, not a bill.</p>
+          </Panel>
+
+          <Panel title="Log" className="grow">
+            <ol className="log" ref={logBox} aria-label="Event log">
+              {log.length === 0 && <li className="info">Awaiting first contact.</li>}
+              {log.map((line) => (
+                <li key={line.id} className={line.kind}>
+                  <time>{clock(line.at)}</time> <b>{LOG_LABEL[line.kind]}</b> {line.text}
+                </li>
+              ))}
+            </ol>
+          </Panel>
+        </div>
+      </main>
+
+      <footer className="bottom">
+        <div className="cell">
+          <p className="kv">Live signal</p>
+          <Trace read={combined} label="Combined audio activity" />
+        </div>
+        <div className="cell">
+          <p className="kv">Target {TARGET_LABEL}</p>
+          <p className={`verdict ${late ? 'warn' : ''}`}>{stats.lastMs === null ? 'Standing by' : late ? 'Slow' : 'On pace'}</p>
+        </div>
+        <div className="plate">
+          <p>{stats.withinTargetPct === null ? 'No answers yet' : `On target ${stats.withinTargetPct}%`}</p>
+          <Meter pct={stats.withinTargetPct} />
+        </div>
+        <div className="cell">
+          <p className="kv">This session</p>
+          <Bars values={answered} slots={32} label="Response time across the session" />
+        </div>
+        <div className="cell tools">
+          {!DEMO && (
+            <button
+              type="button"
+              onClick={() => {
+                stop();
+                setPasscode('');
+                setUnlocked(false);
+              }}
+            >
+              Lock
+            </button>
+          )}
+          <a href={DEMO ? window.location.pathname : '?demo'}>{DEMO ? 'Exit demo' : 'Demo'}</a>
+        </div>
+      </footer>
+
+      {!unlocked && (
+        <Gate
+          error={gateError}
+          onUnlock={(value) => {
+            setPasscode(value);
+            setGateError('');
+            setError('');
+            setUnlocked(true);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function Gate({ error, onUnlock }: { error: string; onUnlock(value: string): void }) {
+  const [value, setValue] = useState('');
+  return (
+    <div className="gate">
+      <form
+        className="panel gate-box"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (value) onUnlock(value);
+        }}
+      >
+        <header className="panel-head">
+          <h2>Locked</h2>
+        </header>
+        <div className="panel-body">
+          <p className="hint">Atlas answers only to its owner.</p>
+          <label className="field">
+            Passcode
+            <input type="password" value={value} onChange={(e) => setValue(e.target.value)} autoFocus autoComplete="current-password" />
+          </label>
+          {error && (
+            <p className="gate-error" role="alert">
+              {error}
+            </p>
+          )}
+          <button type="submit" className="on">
+            Unlock
+          </button>
+          <p className="hint">
+            No keys set yet? <a href="?demo">Watch the demo</a>.
+          </p>
+        </div>
+      </form>
+    </div>
+  );
+}

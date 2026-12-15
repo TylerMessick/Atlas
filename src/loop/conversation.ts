@@ -64,7 +64,7 @@ export function createConversation(deps: ConversationDeps): Conversation {
     play: deps.play,
     onFirstAudio() {
       if (!active) return;
-      if (active.firstAudioMs === null) active.firstAudioMs = deps.now() - active.heardAt;
+      if (active.firstAudioMs === null) active.firstAudioMs = Math.round(deps.now() - active.heardAt);
       deps.onState('speaking');
     },
     onIdle() {
@@ -135,7 +135,7 @@ export function createConversation(deps: ConversationDeps): Conversation {
           history.slice(-HISTORY_SENT),
           (delta) => {
             if (active !== turn) return;
-            if (turn.firstTokenMs === null) turn.firstTokenMs = deps.now() - turn.heardAt;
+            if (turn.firstTokenMs === null) turn.firstTokenMs = Math.round(deps.now() - turn.heardAt);
             turn.reply += delta;
             chunker.push(delta);
           },
