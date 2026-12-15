@@ -40,6 +40,8 @@ browser and never stored in this repository.
 | `ANTHROPIC_API_KEY` | Answers (Claude Haiku). |
 | `ELEVENLABS_API_KEY` | Hearing (Scribe) and the ElevenLabs voice. |
 | `FISH_API_KEY` | Optional. Only for the Fish Audio voice. |
+| `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET` | Optional. Spotify sign-in, the Now playing card and playback control. |
+| `ATLAS_WEB_SEARCH` | Optional. Set to `off` to stop Atlas searching the web (it is on by default, about a cent per search). |
 | `SUPABASE_SECRET_KEY` | Optional. Lets Atlas read the records a scheduled Claude task syncs into the `atlas_library` table. |
 
 ## Layout

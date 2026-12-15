@@ -164,6 +164,15 @@ test('brain tells the model it can control music only when Spotify is set up', a
   resetLibraryCache();
 });
 
+test('brain leaves web search out when it is switched off', async () => {
+  configure({ ANTHROPIC_API_KEY: 'k', ATLAS_WEB_SEARCH: 'off' });
+  const outbound = provider(() => new Response(chunked([sseDelta('Hi.')]), { status: 200 }));
+  await brain.fetch(call('/api/brain', { body: { messages: [{ role: 'user', content: 'Hi' }] } }));
+  const sent = JSON.parse(outbound.mock.calls[0][1].body);
+  expect(sent.tools).toBeUndefined();
+  expect(sent.system).not.toContain('search the web');
+});
+
 test('brain hands his connections to the model as MCP servers', async () => {
   configure({ ANTHROPIC_API_KEY: 'k' });
   const outbound = provider(() => new Response(chunked([sseDelta('Checking.')]), { status: 200 }));
@@ -177,7 +186,7 @@ test('brain hands his connections to the model as MCP servers', async () => {
   expect(init.headers['anthropic-beta']).toBe('mcp-client-2025-11-20');
   const sent = JSON.parse(init.body);
   expect(sent.mcp_servers).toEqual([{ type: 'url', name: 'strava', url: 'https://strava.example.com/mcp', authorization_token: 'abc' }]);
-  expect(sent.tools).toEqual([{ type: 'mcp_toolset', mcp_server_name: 'strava' }]);
+  expect(sent.tools).toEqual([{ type: 'web_search_20250305', name: 'web_search', max_uses: 2 }, { type: 'mcp_toolset', mcp_server_name: 'strava' }]);
   expect(sent.system).toContain('Strava');
   expect(sent.system).toContain('never spend money');
 });
@@ -190,7 +199,8 @@ test('brain sends no MCP fields when he has no connections', async () => {
   const sent = JSON.parse(init.body);
   expect(init.headers['anthropic-beta']).toBeUndefined();
   expect(sent.mcp_servers).toBeUndefined();
-  expect(sent.tools).toBeUndefined();
+  expect(sent.tools).toEqual([{ type: 'web_search_20250305', name: 'web_search', max_uses: 2 }]);
+  expect(sent.system).toContain('search the web');
 });
 
 test('brain refuses a connection that is not https before calling the model', async () => {
