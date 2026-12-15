@@ -1,17 +1,18 @@
 import { checkPasscode } from './_lib/auth.js';
 import { cleanConnections } from './_lib/connections.js';
 import { json, readJson, upstreamError } from './_lib/http.js';
+import { loadLibrary } from './_lib/library.js';
 import { BRAIN_MODEL, DEEP_MODEL, MCP_BETA, buildSystemPrompt, cleanMessages, replyTokens } from './_lib/prompt.js';
 import { routed, wantsDepth } from './_lib/route.js';
 import { createSseTextParser } from './_lib/sse.js';
 
 /** One streamed call to the model: the quick one by default, the stronger one for the 'deep' tier. */
-function ask(key, tier, messages, connections, signal) {
+function ask(key, tier, messages, connections, library, signal) {
   const headers = { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' };
   const payload = {
     model: tier === 'deep' ? DEEP_MODEL : BRAIN_MODEL,
     max_tokens: replyTokens(tier, connections.length > 0),
-    system: buildSystemPrompt(connections, tier),
+    system: buildSystemPrompt(connections, tier, library),
     messages,
     stream: true,
   };
@@ -82,7 +83,8 @@ export default {
     if (!connections) return json(400, { error: 'Connections are not valid' });
 
     const tier = wantsDepth(messages[messages.length - 1].content) ? 'deep' : 'quick';
-    const upstream = await ask(key, tier, messages, connections, request.signal);
+    const library = await loadLibrary();
+    const upstream = await ask(key, tier, messages, connections, library, request.signal);
     if (!upstream.ok || !upstream.body) return upstreamError(upstream, 'Claude');
 
     const first = textPieces(upstream);
@@ -90,7 +92,7 @@ export default {
       tier === 'deep'
         ? first
         : routed(first, async function* deeper() {
-            const stronger = await ask(key, 'deep', messages, connections, request.signal);
+            const stronger = await ask(key, 'deep', messages, connections, library, request.signal);
             if (!stronger.ok || !stronger.body) throw new Error('The deeper answer could not be reached');
             yield* textPieces(stronger);
           });

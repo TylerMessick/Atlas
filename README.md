@@ -40,6 +40,7 @@ browser and never stored in this repository.
 | `ANTHROPIC_API_KEY` | Answers (Claude Haiku). |
 | `ELEVENLABS_API_KEY` | Hearing (Scribe) and the ElevenLabs voice. |
 | `FISH_API_KEY` | Optional. Only for the Fish Audio voice. |
+| `SUPABASE_SECRET_KEY` | Optional. Lets Atlas read the records a scheduled Claude task syncs into the `atlas_library` table. |
 
 ## Layout
 

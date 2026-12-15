@@ -7,12 +7,14 @@ export interface Status {
   claude: boolean;
   elevenlabs: boolean;
   fish: boolean;
+  library: boolean;
 }
 
 const BUILT_IN: Array<[keyof Status, string, string]> = [
   ['claude', 'Claude', 'Thinking'],
   ['elevenlabs', 'ElevenLabs', 'Hearing and voice'],
   ['fish', 'Fish Audio', 'Second voice, optional'],
+  ['library', 'Your records', 'Fitness sheet, synced by Claude'],
 ];
 
 const host = (url: string) => {

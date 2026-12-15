@@ -1,6 +1,7 @@
 import { checkPasscode } from './_lib/auth.js';
 import { json } from './_lib/http.js';
 import { elevenLabsKey } from './_lib/keys.js';
+import { libraryKey } from './_lib/library.js';
 
 /** GET -> which built-in services have a key set. Says yes or no, never the key. */
 export default {
@@ -12,6 +13,7 @@ export default {
       claude: Boolean(process.env.ANTHROPIC_API_KEY),
       elevenlabs: Boolean(elevenLabsKey()),
       fish: Boolean(process.env.FISH_API_KEY),
+      library: Boolean(libraryKey()),
     });
   },
 };

@@ -2,6 +2,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import brain from './brain.js';
 import earsToken from './ears-token.js';
 import speak from './speak.js';
+import { resetLibraryCache } from './_lib/library.js';
 import status from './status.js';
 import voices from './voices.js';
 
@@ -128,6 +129,21 @@ test('brain keeps an ordinary turn on the quick model', async () => {
   expect(JSON.parse(outbound.mock.calls[0][1].body).system).toContain('<deeper/>');
 });
 
+test('brain gives the model his synced records when the store key is set', async () => {
+  resetLibraryCache();
+  configure({ ANTHROPIC_API_KEY: 'k', SUPABASE_SECRET_KEY: 's' });
+  const outbound = provider((url) =>
+    String(url).includes('/rest/v1/atlas_library')
+      ? Response.json([{ title: 'Tyler Fitness Tracker', content: 'Bench 185 x 5', synced_at: '2026-12-15T18:00:00Z' }])
+      : new Response(chunked([sseDelta('One eighty five.')]), { status: 200 }),
+  );
+  const res = await brain.fetch(call('/api/brain', { body: { messages: [{ role: 'user', content: 'What did I bench?' }] } }));
+  expect(await res.text()).toBe('One eighty five.');
+  const model = outbound.mock.calls.find(([url]) => String(url).includes('anthropic.com'));
+  expect(JSON.parse(model[1].body).system).toContain('Bench 185 x 5');
+  resetLibraryCache();
+});
+
 test('brain hands his connections to the model as MCP servers', async () => {
   configure({ ANTHROPIC_API_KEY: 'k' });
   const outbound = provider(() => new Response(chunked([sseDelta('Checking.')]), { status: 200 }));
@@ -171,7 +187,7 @@ test('status says which keys are set without revealing them', async () => {
   configure({ ANTHROPIC_API_KEY: 'k', ELEVENLABS_API_KEY: '' });
   const res = await status.fetch(call('/api/status', { method: 'GET' }));
   expect(res.status).toBe(200);
-  expect(await res.json()).toEqual({ claude: true, elevenlabs: false, fish: false });
+  expect(await res.json()).toEqual({ claude: true, elevenlabs: false, fish: false, library: false });
 });
 
 test('status counts the ElevenLabs key under either spelling', async () => {
