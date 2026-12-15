@@ -13,6 +13,9 @@ import spotifyStart from '../spotify/start.js';
 import status from '../status.js';
 import voices from '../voices.js';
 
+// Looking up a page's address must not depend on the network in a test.
+vi.mock('node:dns/promises', () => ({ lookup: vi.fn(async () => [{ address: '93.184.216.34', family: 4 }]) }));
+
 const call = (path, { method = 'POST', body, key = 'pass' } = {}) =>
   new Request(`https://atlas.test${path}`, {
     method,
@@ -581,4 +584,18 @@ test('every file in the functions folder is a real endpoint, and there is room t
   expect(found.filter((path) => path.includes('.test.'))).toEqual([]);
   // The hosting plan allows twelve functions a deployment; keep one spare.
   expect(found.length).toBeLessThanOrEqual(11);
+});
+
+test('image lookup also takes a page address and answers with that page\'s own picture', async () => {
+  configure();
+  resetPictureCache();
+  const outbound = provider(() => new Response('<html><head><meta property="og:image" content="https://cdn.example/shoe.jpg"><title>Trail shoe</title></head></html>', { headers: { 'content-type': 'text/html' } }));
+  const res = await image.fetch(call(`/api/image?page=${encodeURIComponent('https://shop.example/p/1')}`, { method: 'GET' }));
+  expect(res.status).toBe(200);
+  expect(await res.json()).toEqual({ url: 'https://cdn.example/shoe.jpg', title: 'Trail shoe', page: 'https://shop.example/p/1' });
+  expect(String(outbound.mock.calls[0][0])).toBe('https://shop.example/p/1');
+
+  const before = outbound.mock.calls.length;
+  expect((await image.fetch(call(`/api/image?page=${encodeURIComponent('http://10.0.0.5/admin')}`, { method: 'GET' }))).status).toBe(400);
+  expect(outbound.mock.calls.length).toBe(before);
 });

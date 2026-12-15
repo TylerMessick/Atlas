@@ -258,3 +258,24 @@ test('a list remembers which entries are ticked, so a kept list comes back as he
   });
   expect(parseVisual('{"type":"list","title":"Pack","items":["Boots"],"ticked":[]}')).toEqual({ type: 'list', title: 'Pack', items: ['Boots'] });
 });
+
+test('a picture can also be a web page to take the picture from, if its address is a secure one', () => {
+  expect(
+    parseVisual(
+      JSON.stringify({
+        type: 'images',
+        title: 'Running shoes',
+        items: [
+          { page: 'https://www.nike.com/t/pegasus-41', label: 'Pegasus 41' },
+          { page: 'http://plain.example/shoe', label: 'Insecure' },
+          { page: 'not an address' },
+          { page: 'https://shop.example/p/1', q: 'ignored when a page is given' },
+        ],
+      }),
+    ),
+  ).toEqual({
+    type: 'images',
+    title: 'Running shoes',
+    items: [{ page: 'https://www.nike.com/t/pegasus-41', label: 'Pegasus 41' }, { page: 'https://shop.example/p/1' }],
+  });
+});

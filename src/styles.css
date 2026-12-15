@@ -1330,7 +1330,8 @@ select {
 }
 
 .g-images img,
-.g-images figure > span {
+.g-images figure > span,
+.g-images a > span {
   display: block;
   width: 100%;
   height: 150px;
@@ -1344,7 +1345,10 @@ select {
 .g-images.n4 img,
 .g-images.n2 figure > span,
 .g-images.n3 figure > span,
-.g-images.n4 figure > span {
+.g-images.n4 figure > span,
+.g-images.n2 a > span,
+.g-images.n3 a > span,
+.g-images.n4 a > span {
   height: 96px;
 }
 
@@ -1353,18 +1357,32 @@ select {
 }
 
 .g-images a:hover img,
-.g-images a:focus-visible img {
+.g-images a:focus-visible img,
+.g-images a:hover span,
+.g-images a:focus-visible span {
   border-color: var(--bright);
   box-shadow: 0 0 14px rgba(120, 200, 255, 0.4);
 }
 
-.g-images figure > span {
+.g-images figure > span,
+.g-images a > span {
   display: flex;
   align-items: center;
   justify-content: center;
+  padding: 0 8px;
+  text-align: center;
   font-size: 12.5px;
   letter-spacing: 0.08em;
   color: var(--dim);
+}
+
+.g-images a {
+  text-decoration: none;
+}
+
+/* A product shot is shown whole rather than cropped to fill the tile. */
+.g-images .whole img {
+  object-fit: contain;
 }
 
 .g-images .looking > span {

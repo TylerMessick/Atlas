@@ -47,3 +47,12 @@ test('the memory tags and rules are explained only when he has a memory store', 
   // Memory on but empty: the tags are still explained, there is just nothing listed yet.
   expect(buildSystemPrompt([], 'quick', '', { memory: true }, {})).toContain('<remember>');
 });
+
+test('with web search on, the brain is told how to show a product or a news picture from a page it found', () => {
+  const online = buildSystemPrompt([], 'quick', '', { web: true });
+  expect(online).toContain('"page":"https://');
+  expect(online).toContain('never make up an address');
+  // It must no longer tell him that products cannot be shown.
+  expect(online).not.toContain('products are not there');
+  expect(buildSystemPrompt()).not.toContain('"page":"https://');
+});

@@ -21,13 +21,15 @@ export type Visual =
   | { type: 'progress'; title: string; value: number; target: number; unit?: string }
   | { type: 'timer'; title: string; minutes: number }
   | { type: 'proscons'; title: string; pros: string[]; cons: string[] }
-  /** Pictures to look up by name; the board fetches each one. */
-  | { type: 'images'; title: string; items: Array<{ q: string; label?: string }> }
+  /** Pictures the board fetches: each by name (`q`, from an encyclopedia) or from a web page (`page`, that page's own picture). */
+  | { type: 'images'; title: string; items: PictureItem[] }
   /** A calendar of the days he did something. `undo` only travels with a request to take days off. */
   | { type: 'tracker'; title: string; done: string[]; undo?: string[] }
   /** Not a graphic: keep the one with this title on the board, or let it go. */
   | { type: 'keep'; title: string; on: boolean }
   | { type: 'clear' };
+
+export type PictureItem = { q: string; label?: string } | { page: string; label?: string };
 
 export type Drawn = Exclude<Visual, { type: 'clear' } | { type: 'keep' }>;
 /** What the brain sent: a graphic or a request, and whether it asked for the graphic to stay. */
@@ -86,6 +88,16 @@ function question(raw: unknown): Question | null {
 }
 
 const amount = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+
+function securePage(value: unknown): string {
+  if (typeof value !== 'string' || value.length > 500) return '';
+  try {
+    const url = new URL(value.trim());
+    return url.protocol === 'https:' ? url.href : '';
+  } catch {
+    return '';
+  }
+}
 
 /**
  * Turns the brain's JSON into a graphic the board can draw, or null. The brain
@@ -237,11 +249,16 @@ function read(raw: string, today: Date): Visual | null {
       const items = (Array.isArray(v.items) ? v.items : [v])
         .map((item) => {
           const entry = record(typeof item === 'object' ? item : { q: item });
-          const q = text(entry.q, 80);
           const label = text(entry.label, 40);
+          if (entry.page !== undefined) {
+            // A web page to take the picture from. Only a secure address is kept; the server checks it again before reading it.
+            const page = securePage(entry.page);
+            return page ? (label ? { page, label } : { page }) : null;
+          }
+          const q = text(entry.q, 80);
           return q ? (label ? { q, label } : { q }) : null;
         })
-        .filter((item): item is { q: string; label?: string } => item !== null)
+        .filter((item): item is PictureItem => item !== null)
         .slice(0, 4);
       return items.length ? { type, title, items } : null;
     }

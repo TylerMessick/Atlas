@@ -411,14 +411,15 @@ interface Found {
   page: string;
 }
 
-// One lookup per name for as long as the page is open, however often the card is redrawn.
+// One lookup per picture for as long as the page is open, however often the card is redrawn.
 const lookups = new Map<string, Promise<Found | null>>();
 
-function lookUp(q: string): Promise<Found | null> {
-  const key = q.toLowerCase();
+/** Looks a picture up by name (`q`) or takes it from a web page (`page`). */
+function lookUp(by: 'q' | 'page', value: string): Promise<Found | null> {
+  const key = `${by}:${by === 'q' ? value.toLowerCase() : value}`;
   let asked = lookups.get(key);
   if (!asked) {
-    asked = apiFetch(`/api/image?q=${encodeURIComponent(q)}`)
+    asked = apiFetch(`/api/image?${by}=${encodeURIComponent(value)}`)
       .then((response) => response.json() as Promise<Found>)
       .then((found) => (typeof found?.url === 'string' && found.url.startsWith('https://') ? found : null))
       .catch(() => null);
@@ -431,51 +432,69 @@ function lookUp(q: string): Promise<Found | null> {
   return asked;
 }
 
-/** One to four pictures, each looked up by name. A picture links to the page it came from. */
+const hostOf = (page: string) => {
+  try {
+    return new URL(page).hostname.replace(/^www\./, '');
+  } catch {
+    return page;
+  }
+};
+
+/** One to four pictures. A picture links to the page it came from, which for a product is where he can look closer or buy. */
 function Pictures({ visual }: { visual: Extract<Drawn, { type: 'images' }> }) {
+  const fromPages = visual.items.some((item) => 'page' in item);
   return (
     <div className={`g-images n${visual.items.length}`}>
-      {visual.items.map((item, i) => (
-        <Picture key={`${item.q}-${i}`} q={item.q} label={item.label} delay={i} />
-      ))}
-      <p className="source">Pictures from Wikipedia</p>
+      {visual.items.map((item, i) =>
+        'page' in item ? (
+          <Picture key={`${item.page}-${i}`} by="page" value={item.page} label={item.label} delay={i} />
+        ) : (
+          <Picture key={`${item.q}-${i}`} by="q" value={item.q} label={item.label} delay={i} />
+        ),
+      )}
+      <p className="source">{fromPages ? 'Tap a picture to open its page' : 'Pictures from Wikipedia'}</p>
     </div>
   );
 }
 
-function Picture({ q, label, delay }: { q: string; label?: string; delay: number }) {
+function Picture({ by, value, label, delay }: { by: 'q' | 'page'; value: string; label?: string; delay: number }) {
   // undefined while looking, null when there is no picture.
   const [found, setFound] = useState<Found | null | undefined>(undefined);
   useEffect(() => {
     let live = true;
     setFound(undefined);
-    void lookUp(q).then((answer) => {
+    void lookUp(by, value).then((answer) => {
       if (live) setFound(answer);
     });
     return () => {
       live = false;
     };
-  }, [q]);
+  }, [by, value]);
 
-  const name = label ?? found?.title ?? q;
+  const name = label ?? (found?.title || (by === 'page' ? hostOf(value) : value));
+  // A picture taken from a page links back to that page even when the page would not give up a picture.
+  const link = by === 'page' ? value : (found?.page ?? '');
+  const linked = (inner: ReactNode) =>
+    link.startsWith('https://') ? (
+      <a href={link} target="_blank" rel="noreferrer noopener" title={by === 'page' ? `Open ${hostOf(link)}` : `${found?.title ?? name} on Wikipedia`}>
+        {inner}
+      </a>
+    ) : (
+      inner
+    );
+
   if (!found) {
+    const waiting = found === undefined;
     return (
-      <figure className={found === null ? 'none' : 'looking'} style={after(delay)}>
-        <span>{found === null ? 'No picture found' : ''}</span>
+      <figure className={waiting ? 'looking' : 'none'} style={after(delay)}>
+        {waiting ? <span /> : linked(<span>{by === 'page' ? `No picture. Open ${hostOf(value)}` : 'No picture found'}</span>)}
         <figcaption>{name}</figcaption>
       </figure>
     );
   }
-  const picture = <img src={found.url} alt={name} loading="lazy" referrerPolicy="no-referrer" />;
   return (
-    <figure style={after(delay)}>
-      {found.page.startsWith('https://') ? (
-        <a href={found.page} target="_blank" rel="noreferrer noopener" title={`${found.title} on Wikipedia`}>
-          {picture}
-        </a>
-      ) : (
-        picture
-      )}
+    <figure className={by === 'page' ? 'whole' : ''} style={after(delay)}>
+      {linked(<img src={found.url} alt={name} loading="lazy" referrerPolicy="no-referrer" />)}
       <figcaption>{name}</figcaption>
     </figure>
   );
