@@ -50,6 +50,25 @@ async function* textPieces(response) {
   }
 }
 
+/**
+ * Passes the reply through and, when it ends, leaves one line in the server log
+ * about how the turn went: which model, how much text, whether it opened with a
+ * tag. Never what was said. It is there so a turn that comes back empty can be explained.
+ */
+async function* noted(pieces, note) {
+  let chars = 0;
+  let opening = '';
+  try {
+    for await (const piece of pieces) {
+      chars += piece.length;
+      if (opening.length < 16) opening += piece;
+      yield piece;
+    }
+  } finally {
+    console.log(JSON.stringify({ brain: { ...note(), chars, opensWithTag: opening.trimStart().startsWith('<') } }));
+  }
+}
+
 function toStream(pieces) {
   const encoder = new TextEncoder();
   return new ReadableStream({
@@ -97,19 +116,28 @@ export default {
     const [library, memory] = await Promise.all([loadLibrary(), stored ? loadMemory({ since: cleanSince(body?.since), question }) : null]);
     const more = { today: todayLine(new Date(), body?.zone), screen: cleanScreen(body?.screen), memory: memory ? formatMemory(memory, body?.zone) : '' };
     const upstream = await ask(key, tier, messages, connections, library, can, more, request.signal);
-    if (!upstream.ok || !upstream.body) return upstreamError(upstream, 'Claude');
+    if (!upstream.ok || !upstream.body) {
+      console.error(JSON.stringify({ brain: { tier, status: upstream.status } }));
+      return upstreamError(upstream, 'Claude');
+    }
+    let handedOver = false;
 
     const first = textPieces(upstream);
     const pieces =
       tier === 'deep'
         ? first
         : routed(first, async function* deeper() {
+            handedOver = true;
             const stronger = await ask(key, 'deep', messages, connections, library, can, more, request.signal);
-            if (!stronger.ok || !stronger.body) throw new Error('The deeper answer could not be reached');
+            if (!stronger.ok || !stronger.body) {
+              console.error(JSON.stringify({ brain: { tier: 'deep', status: stronger.status, handedOver } }));
+              throw new Error('The deeper answer could not be reached');
+            }
             yield* textPieces(stronger);
           });
 
-    return new Response(toStream(pieces), {
+    const logged = noted(pieces, () => ({ tier, status: upstream.status, handedOver }));
+    return new Response(toStream(logged), {
       headers: {
         'content-type': 'text/plain; charset=utf-8',
         'cache-control': 'no-store',

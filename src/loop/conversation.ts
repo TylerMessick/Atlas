@@ -15,6 +15,10 @@ export interface Turn {
   interrupted: boolean;
   /** Set when he typed the turn: it was answered in text and nothing was spoken. */
   silent?: boolean;
+  /** The graphics this turn put on screen, as raw JSON. An answer can be a graphic with no words. */
+  visuals?: string[];
+  /** Why the turn failed, when it did. */
+  error?: string;
 }
 
 export interface ConversationDeps {
@@ -67,6 +71,8 @@ interface ActiveTurn {
   reply: string;
   /** The blocks that came after the words, as written, so the brain sees them again next turn. */
   blocks: string[];
+  visuals: string[];
+  error: string;
   silent: boolean;
   /** He said it out loud, as opposed to typing it or tapping a card. */
   spoken: boolean;
@@ -123,6 +129,8 @@ export function createConversation(deps: ConversationDeps): Conversation {
       firstAudioMs: turn.firstAudioMs,
       interrupted: turn.interrupted,
       ...(turn.silent ? { silent: true } : {}),
+      ...(turn.visuals.length ? { visuals: turn.visuals } : {}),
+      ...(turn.error ? { error: turn.error } : {}),
     });
     deps.onState('listening');
   }
@@ -166,6 +174,8 @@ export function createConversation(deps: ConversationDeps): Conversation {
         message,
         reply: '',
         blocks: [],
+        visuals: [],
+        error: '',
         silent: Boolean(options?.silent),
         spoken,
         heardAt: deps.now(),
@@ -191,8 +201,10 @@ export function createConversation(deps: ConversationDeps): Conversation {
         },
         (tag, json) => {
           turn.blocks.push(`<${tag}>${json}</${tag}>`);
-          if (tag === 'visual') deps.onVisual?.(json);
-          else if (tag === 'log') deps.onLog?.(json);
+          if (tag === 'visual') {
+            turn.visuals.push(json);
+            deps.onVisual?.(json);
+          } else if (tag === 'log') deps.onLog?.(json);
           else if (tag === 'music') deps.onMusic?.(json);
           else deps.onMemory?.(tag, json);
         },
@@ -216,7 +228,8 @@ export function createConversation(deps: ConversationDeps): Conversation {
       } catch (error) {
         // An interruption aborts the stream on purpose and has already reported the turn.
         if (active !== turn) return;
-        deps.onError(errorMessage(error));
+        turn.error = errorMessage(error);
+        deps.onError(turn.error);
         speech.stop();
         finish(turn);
       }

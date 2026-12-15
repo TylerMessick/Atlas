@@ -56,3 +56,8 @@ test('with web search on, the brain is told how to show a product or a news pict
   expect(online).not.toContain('products are not there');
   expect(buildSystemPrompt()).not.toContain('"page":"https://');
 });
+
+test('is told never to answer with a graphic alone, and that a tracker is not his calendar', () => {
+  expect(ATLAS_SYSTEM_PROMPT).toContain('Never reply with a graphic or a tag alone');
+  expect(ATLAS_SYSTEM_PROMPT).toContain('It is not his calendar');
+});

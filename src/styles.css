@@ -1860,6 +1860,16 @@ button.danger {
   .board.crowded .panel.card {
     flex: none;
     max-height: none;
+    /* When a new graphic is scrolled into view it stops clear of the status bar. */
+    scroll-margin-top: max(12px, env(safe-area-inset-top));
+  }
+
+  /* An iPhone zooms the whole page in when a text box with small type is tapped, and leaves it zoomed. Type this size avoids that. */
+  input,
+  select,
+  textarea {
+    /* Has to win over every text box's own size, or the one that is smaller brings the zoom back. */
+    font-size: 16px !important;
   }
 
   .board.crowded {

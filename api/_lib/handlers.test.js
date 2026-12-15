@@ -599,3 +599,30 @@ test('image lookup also takes a page address and answers with that page\'s own p
   expect((await image.fetch(call(`/api/image?page=${encodeURIComponent('http://10.0.0.5/admin')}`, { method: 'GET' }))).status).toBe(400);
   expect(outbound.mock.calls.length).toBe(before);
 });
+
+test('each answer leaves one line in the server log about how it went, and never what was said', async () => {
+  configure({ ANTHROPIC_API_KEY: 'k' });
+  resetLibraryCache();
+  const lines = [];
+  const spy = vi.spyOn(console, 'log').mockImplementation((line) => lines.push(String(line)));
+  provider(() => new Response(chunked([sseDelta('<visual>{"type":"clear"}</visual>'), sseDelta(' Reading first.')]), { headers: { 'content-type': 'text/event-stream' } }));
+  const res = await brain.fetch(call('/api/brain', { body: hello }));
+  await res.text();
+  spy.mockRestore();
+  const noted = lines.map((line) => JSON.parse(line)).find((line) => line.brain);
+  expect(noted.brain).toMatchObject({ tier: 'quick', status: 200, chars: 48, opensWithTag: true, handedOver: false });
+  expect(lines.join(' ')).not.toContain('Reading first');
+  expect(lines.join(' ')).not.toContain('Plan my night');
+});
+
+test('a refusal from the model is noted in the server log with its status', async () => {
+  configure({ ANTHROPIC_API_KEY: 'k' });
+  resetLibraryCache();
+  const lines = [];
+  const spy = vi.spyOn(console, 'error').mockImplementation((line) => lines.push(String(line)));
+  provider(() => Response.json({ error: { message: 'overloaded' } }, { status: 529 }));
+  const res = await brain.fetch(call('/api/brain', { body: hello }));
+  spy.mockRestore();
+  expect(res.status).toBe(529);
+  expect(JSON.parse(lines[0]).brain).toMatchObject({ tier: 'quick', status: 529 });
+});

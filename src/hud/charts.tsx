@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
 
-export function Panel({ title, children, className = '', action }: { title: string; children: ReactNode; className?: string; action?: ReactNode }) {
+export function Panel({ title, children, className = '', action, id }: { title: string; children: ReactNode; className?: string; action?: ReactNode; id?: string }) {
   return (
-    <section className={`panel ${className}`}>
+    <section className={`panel ${className}`} id={id}>
       <header className="panel-head">
         <h2>{title}</h2>
         {action}

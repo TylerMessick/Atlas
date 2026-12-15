@@ -11,9 +11,11 @@ export interface ReplySplitter {
 
 /**
  * Separates a streamed reply into the words to speak and the blocks the brain
- * adds after them, such as <visual>{json}</visual>. Speech is passed on at
- * once; only a tail that could still turn out to be a tag is held back. Once
- * the first block has started, nothing else in the reply is spoken.
+ * adds, such as <visual>{json}</visual>. Speech is passed on at once; only a
+ * tail that could still turn out to be a tag is held back. The brain is asked
+ * to put its words first, but an answer is never dropped for coming after a
+ * block: words there are spoken too. Only the blank space and code-fence marks
+ * that models leave around a block are left out.
  */
 export function createReplySplitter(onText: (text: string) => void, onBlock: (tag: BlockTag, body: string) => void): ReplySplitter {
   let mode: 'speech' | 'block' | 'tail' = 'speech';
@@ -23,6 +25,12 @@ export function createReplySplitter(onText: (text: string) => void, onBlock: (ta
 
   /** Handles what is held so far; true means something was consumed and there may be more to do. */
   function step(): boolean {
+    if (mode === 'tail') {
+      // Just past a block: skip what is only padding, and treat the first real character as speech again.
+      held = held.replace(/^[\s`]+/, '');
+      if (!held) return false;
+      mode = 'speech';
+    }
     if (mode === 'block') {
       const close = `</${tag}>`;
       const end = held.indexOf(close);

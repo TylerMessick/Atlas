@@ -33,6 +33,7 @@ export function Board({ cards, slots = 2, hint, onAct, lead, onKeep, onChange, k
       {cards.map((card) => (
         <Panel
           key={card.id}
+          id={`card-${card.id}`}
           title={card.visual.title}
           className={`card${card.kept ? ' kept' : ''}`}
           action={

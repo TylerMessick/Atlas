@@ -9,6 +9,7 @@ import { Connections, type Status } from './hud/Connections';
 import { Core, type Phase, type Signals } from './hud/Core';
 import { TAB_ICONS, Tabs, type TabDef } from './hud/Tabs';
 import { estimateCost, type VoiceProvider } from './hud/stats';
+import { answerLine } from './hud/chatline';
 import { describeKept, loadKept, packKept, saveKept, takeServerKept } from './hud/kept';
 import { Memory } from './hud/Memory';
 import { MAX_KEPT, parseVisual, placeCard, type Card } from './hud/visual';
@@ -172,7 +173,7 @@ export default function App() {
           if (turn.silent) {
             // A typed turn: the answer goes into the chat as text and nothing is spoken.
             chatId.current += 1;
-            const line: ChatLine = { id: chatId.current, who: 'atlas', text: turn.reply || 'No answer came back.' };
+            const line: ChatLine = { id: chatId.current, who: 'atlas', text: answerLine(turn) };
             setChat((all) => [...all.slice(-39), line]);
             setChatWaiting(false);
             if (turn.reply) addLog('atlas', turn.reply);
@@ -193,6 +194,8 @@ export default function App() {
           cardId.current += 1;
           const id = cardId.current;
           setCards((current) => placeCard(current, visual, id));
+          // On a phone the board sits below the globe, so bring what just arrived into view.
+          if (visual.type !== 'clear' && visual.type !== 'keep') reveal.current = visual.title.toLowerCase();
         },
         onLog(json) {
           let text = '';
@@ -458,6 +461,17 @@ export default function App() {
   }, [fail]);
 
   useEffect(() => saveConnections(connections), [connections]);
+  // The title of a graphic that has just arrived and still has to be scrolled into view on a narrow screen.
+  const reveal = useRef('');
+  useEffect(() => {
+    const title = reveal.current;
+    if (!title) return;
+    reveal.current = '';
+    if (!window.matchMedia('(max-width: 1099px)').matches) return;
+    const card = cards.find((one) => one.visual.title.toLowerCase() === title);
+    if (card) document.getElementById(`card-${card.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [cards]);
+
   // Kept graphics live in his store as well as on this device, so they follow him from laptop to phone.
   // `boardSent` is the list as his store last had it; `boardDirty` means he has changed it here since.
   const boardSent = useRef<string | null>(null);

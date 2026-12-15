@@ -430,3 +430,24 @@ test('a request to remember or forget reaches the page and stays in the conversa
   await tick();
   expect(h.sent[1][1].content).toContain('<remember>');
 });
+
+test('a turn reports what it put on screen, so a typed answer that was only a graphic is not taken for no answer', async () => {
+  const h = harness();
+  void h.convo.handleCommitted('Show me the calendar', { silent: true });
+  await tick();
+  h.replies[0].say('<visual>{"type":"list","title":"This week","items":["Combatives"]}</visual>');
+  h.replies[0].finish();
+  await tick();
+  expect(h.turns[0]).toMatchObject({ reply: '', silent: true, visuals: ['{"type":"list","title":"This week","items":["Combatives"]}'] });
+  expect(h.turns[0].error).toBeUndefined();
+});
+
+test('a turn that failed says why, so the reason can be shown where he is looking', async () => {
+  const h = harness();
+  void h.convo.handleCommitted('Show me the calendar', { silent: true });
+  await tick();
+  h.replies[0].fail(new Error('Claude: overloaded'));
+  await tick();
+  expect(h.turns[0]).toMatchObject({ reply: '', error: 'Claude: overloaded' });
+  expect(h.errors).toEqual(['Claude: overloaded']);
+});

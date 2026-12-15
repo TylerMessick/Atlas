@@ -46,11 +46,23 @@ test('drops a graphic that never closes', () => {
   expect(run(['Ok. <visual>{"type":"li'])).toEqual({ spoken: 'Ok. ', visuals: [] });
 });
 
-test('ignores anything after the graphic', () => {
+test('words that come after a graphic are still spoken, so an answer is never lost to the order it was written in', () => {
   expect(run(['Ok. <visual>{"type":"clear"}</visual> trailing words'])).toEqual({
-    spoken: 'Ok. ',
+    spoken: 'Ok. trailing words',
     visuals: ['{"type":"clear"}'],
   });
+});
+
+test('a reply that opens with the graphic still has its words spoken', () => {
+  expect(run(['<visual>{"type":"clear"}</vis', 'ual>\nYou have three ', 'things tomorrow.'])).toEqual({
+    spoken: 'You have three things tomorrow.',
+    visuals: ['{"type":"clear"}'],
+  });
+});
+
+test('blank lines and code-fence marks left around a graphic are not spoken', () => {
+  expect(run(['Done.\n<visual>{"type":"clear"}</visual>\n', '```\n'])).toEqual({ spoken: 'Done.\n', visuals: ['{"type":"clear"}'] });
+  expect(run(['<visual>{"type":"clear"}</visual>\n\n<visual>{"type":"clear"}</visual>  '])).toEqual({ spoken: '', visuals: ['{"type":"clear"}', '{"type":"clear"}'] });
 });
 
 test('hands over a log request and a graphic from the same reply, each under its own tag', () => {
