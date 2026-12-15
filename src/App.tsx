@@ -121,6 +121,7 @@ export default function App() {
   const since = useRef(new Date().toISOString());
   // Whether his store is there to save into; nothing is sent to it until the server says so.
   const canStore = useRef(false);
+  const recentLogs = useRef<Array<{ key: string; at: number }>>([]);
   canStore.current = Boolean(status?.library);
   // Music requests go out one after another, so a song and the ones queued behind it land in order.
   const musicLine = useRef<Promise<unknown>>(Promise.resolve());
@@ -205,6 +206,11 @@ export default function App() {
             text = '';
           }
           if (!text) return;
+          // The same entry twice within a couple of minutes is one entry: a reply he cut off and that was asked again can repeat its log.
+          const now = Date.now();
+          const key = text.toLowerCase();
+          if (recentLogs.current.some((entry) => entry.key === key && now - entry.at < 120_000)) return;
+          recentLogs.current = [...recentLogs.current.filter((entry) => now - entry.at < 120_000), { key, at: now }];
           if (DEMO) return addLog('info', `Would queue for your sheet: ${text}`);
           apiFetch('/api/log', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) })
             .then(() => addLog('info', `Queued for your sheet: ${text}`))
