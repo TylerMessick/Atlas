@@ -32,6 +32,8 @@ export interface ConversationDeps {
   onSentence?(sentence: string): void;
   /** The graphic the brain added to this reply, as raw JSON. Optional; the page draws it. */
   onVisual?(json: string): void;
+  /** Something the brain was asked to record, as raw JSON. Optional; the page queues it for his sheet. */
+  onLog?(json: string): void;
 }
 
 export interface Conversation {
@@ -49,7 +51,8 @@ interface ActiveTurn {
   user: string;
   /** The words to speak, without any graphic. */
   reply: string;
-  visual: string | null;
+  /** The blocks that came after the words, as written, so the brain sees them again next turn. */
+  blocks: string[];
   heardAt: number;
   firstTokenMs: number | null;
   firstAudioMs: number | null;
@@ -92,7 +95,7 @@ export function createConversation(deps: ConversationDeps): Conversation {
     active = null;
     const reply = turn.reply.trim();
     // The brain sees its own graphic again next turn, so it knows what is on screen and keeps the format.
-    const said = [reply, turn.visual ? `<visual>${turn.visual}</visual>` : ''].filter(Boolean).join('\n');
+    const said = [reply, ...turn.blocks].filter(Boolean).join('\n');
     if (said) history.push({ role: 'assistant', content: said });
     deps.onTurn({
       user: turn.user,
@@ -127,7 +130,7 @@ export function createConversation(deps: ConversationDeps): Conversation {
       const turn: ActiveTurn = {
         user,
         reply: '',
-        visual: null,
+        blocks: [],
         heardAt: deps.now(),
         firstTokenMs: null,
         firstAudioMs: null,
@@ -149,9 +152,10 @@ export function createConversation(deps: ConversationDeps): Conversation {
           turn.reply += spoken;
           chunker.push(spoken);
         },
-        (json) => {
-          turn.visual = json;
-          deps.onVisual?.(json);
+        (tag, json) => {
+          turn.blocks.push(`<${tag}>${json}</${tag}>`);
+          if (tag === 'visual') deps.onVisual?.(json);
+          else deps.onLog?.(json);
         },
       );
 

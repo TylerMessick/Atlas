@@ -1,18 +1,18 @@
 import { checkPasscode } from './_lib/auth.js';
 import { cleanConnections } from './_lib/connections.js';
 import { json, readJson, upstreamError } from './_lib/http.js';
-import { loadLibrary } from './_lib/library.js';
+import { libraryKey, loadLibrary } from './_lib/library.js';
 import { BRAIN_MODEL, DEEP_MODEL, MCP_BETA, buildSystemPrompt, cleanMessages, replyTokens } from './_lib/prompt.js';
 import { routed, wantsDepth } from './_lib/route.js';
 import { createSseTextParser } from './_lib/sse.js';
 
 /** One streamed call to the model: the quick one by default, the stronger one for the 'deep' tier. */
-function ask(key, tier, messages, connections, library, signal) {
+function ask(key, tier, messages, connections, library, canLog, signal) {
   const headers = { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' };
   const payload = {
     model: tier === 'deep' ? DEEP_MODEL : BRAIN_MODEL,
     max_tokens: replyTokens(tier, connections.length > 0),
-    system: buildSystemPrompt(connections, tier, library),
+    system: buildSystemPrompt(connections, tier, library, canLog),
     messages,
     stream: true,
   };
@@ -84,7 +84,9 @@ export default {
 
     const tier = wantsDepth(messages[messages.length - 1].content) ? 'deep' : 'quick';
     const library = await loadLibrary();
-    const upstream = await ask(key, tier, messages, connections, library, request.signal);
+    // Logging needs the same store key as the records, so offer it only when that key is set.
+    const canLog = Boolean(libraryKey());
+    const upstream = await ask(key, tier, messages, connections, library, canLog, request.signal);
     if (!upstream.ok || !upstream.body) return upstreamError(upstream, 'Claude');
 
     const first = textPieces(upstream);
@@ -92,7 +94,7 @@ export default {
       tier === 'deep'
         ? first
         : routed(first, async function* deeper() {
-            const stronger = await ask(key, 'deep', messages, connections, library, request.signal);
+            const stronger = await ask(key, 'deep', messages, connections, library, canLog, request.signal);
             if (!stronger.ok || !stronger.body) throw new Error('The deeper answer could not be reached');
             yield* textPieces(stronger);
           });

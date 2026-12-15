@@ -43,3 +43,21 @@ export async function loadLibrary(env = process.env, now = Date.now(), fetcher =
   }
   return cache.text;
 }
+
+/** Adds one entry to the outbox that the scheduled task empties into his sheet. */
+export async function queueLog(text, env = process.env, fetcher = fetch) {
+  const key = libraryKey(env);
+  if (!key) return { ok: false, status: 500, error: 'SUPABASE_SECRET_KEY is not set' };
+  try {
+    const base = (env.SUPABASE_URL || DEFAULT_URL).replace(/\/+$/, '');
+    const response = await fetcher(`${base}/rest/v1/atlas_outbox`, {
+      method: 'POST',
+      headers: { apikey: key, authorization: `Bearer ${key}`, 'content-type': 'application/json', prefer: 'return=minimal' },
+      body: JSON.stringify({ kind: 'fitness-log', payload: text }),
+    });
+    if (response.ok) return { ok: true };
+    return { ok: false, status: 502, error: `Log store: request failed (${response.status})` };
+  } catch {
+    return { ok: false, status: 502, error: 'Log store: could not be reached' };
+  }
+}

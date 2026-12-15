@@ -6,7 +6,7 @@ function run(deltas: string[]) {
   const visuals: string[] = [];
   const splitter = createReplySplitter(
     (t) => text.push(t),
-    (v) => visuals.push(v),
+    (_tag, body) => visuals.push(body),
   );
   for (const delta of deltas) splitter.push(delta);
   splitter.flush();
@@ -51,4 +51,21 @@ test('ignores anything after the graphic', () => {
     spoken: 'Ok. ',
     visuals: ['{"type":"clear"}'],
   });
+});
+
+test('hands over a log request and a graphic from the same reply, each under its own tag', () => {
+  const blocks: Array<[string, string]> = [];
+  const text: string[] = [];
+  const splitter = createReplySplitter(
+    (t) => text.push(t),
+    (tag, body) => blocks.push([tag, body]),
+  );
+  splitter.push('Logged. <log>{"text":"Bench 185 x 5"}</lo');
+  splitter.push('g>\n<visual>{"type":"clear"}</visual>');
+  splitter.flush();
+  expect(text.join('')).toBe('Logged. ');
+  expect(blocks).toEqual([
+    ['log', '{"text":"Bench 185 x 5"}'],
+    ['visual', '{"type":"clear"}'],
+  ]);
 });

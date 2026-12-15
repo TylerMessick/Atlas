@@ -3,6 +3,7 @@ import brain from './brain.js';
 import earsToken from './ears-token.js';
 import speak from './speak.js';
 import { resetLibraryCache } from './_lib/library.js';
+import log from './log.js';
 import status from './status.js';
 import voices from './voices.js';
 
@@ -127,6 +128,7 @@ test('brain keeps an ordinary turn on the quick model', async () => {
   expect(await res.text()).toBe('Seven thirty.');
   expect(outbound.mock.calls.map(([, init]) => modelOf(init))).toEqual(['claude-haiku-5-5']);
   expect(JSON.parse(outbound.mock.calls[0][1].body).system).toContain('<deeper/>');
+  expect(JSON.parse(outbound.mock.calls[0][1].body).system).not.toContain('<log>');
 });
 
 test('brain gives the model his synced records when the store key is set', async () => {
@@ -141,6 +143,7 @@ test('brain gives the model his synced records when the store key is set', async
   expect(await res.text()).toBe('One eighty five.');
   const model = outbound.mock.calls.find(([url]) => String(url).includes('anthropic.com'));
   expect(JSON.parse(model[1].body).system).toContain('Bench 185 x 5');
+  expect(JSON.parse(model[1].body).system).toContain('<log>');
   resetLibraryCache();
 });
 
@@ -181,6 +184,34 @@ test('brain refuses a connection that is not https before calling the model', as
   );
   expect(res.status).toBe(400);
   expect(outbound).not.toHaveBeenCalled();
+});
+
+test('log queues what he asked to record', async () => {
+  configure({ SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SECRET_KEY: 's' });
+  const outbound = provider(() => new Response(null, { status: 201 }));
+  const res = await log.fetch(call('/api/log', { body: { text: ' Bench 185 x 5 ' } }));
+  expect(res.status).toBe(200);
+  const [url, init] = outbound.mock.calls[0];
+  expect(url).toBe('https://x.supabase.co/rest/v1/atlas_outbox');
+  expect(init.headers.apikey).toBe('s');
+  expect(JSON.parse(init.body)).toEqual({ kind: 'fitness-log', payload: 'Bench 185 x 5' });
+});
+
+test('log refuses empty or oversized text before touching the store', async () => {
+  configure({ SUPABASE_SECRET_KEY: 's' });
+  const outbound = provider(() => new Response(null, { status: 201 }));
+  for (const text of ['', '   ', 'x'.repeat(501), 42]) {
+    const res = await log.fetch(call('/api/log', { body: { text } }));
+    expect(res.status).toBe(400);
+  }
+  expect(outbound).not.toHaveBeenCalled();
+});
+
+test('log says so when the store key is missing', async () => {
+  configure();
+  const res = await log.fetch(call('/api/log', { body: { text: 'Bench 185 x 5' } }));
+  expect(res.status).toBe(500);
+  expect(await res.json()).toEqual({ error: 'SUPABASE_SECRET_KEY is not set' });
 });
 
 test('status says which keys are set without revealing them', async () => {

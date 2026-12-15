@@ -1,5 +1,8 @@
-const OPEN = '<visual>';
-const CLOSE = '</visual>';
+const TAGS = ['visual', 'log'] as const;
+/** The blocks the brain may add after its spoken words: a graphic for the screen, a request to log something. */
+export type BlockTag = (typeof TAGS)[number];
+const OPENS = TAGS.map((tag) => `<${tag}>`);
+const LONGEST_OPEN = Math.max(...OPENS.map((open) => open.length));
 
 export interface ReplySplitter {
   push(delta: string): void;
@@ -7,50 +10,75 @@ export interface ReplySplitter {
 }
 
 /**
- * Separates a streamed reply into the words to speak and the one graphic the
- * brain may add at the end as <visual>{json}</visual>. Speech is passed on at
- * once; only a tail that could still turn out to be the tag is held back.
+ * Separates a streamed reply into the words to speak and the blocks the brain
+ * adds after them, such as <visual>{json}</visual>. Speech is passed on at
+ * once; only a tail that could still turn out to be a tag is held back. Once
+ * the first block has started, nothing else in the reply is spoken.
  */
-export function createReplySplitter(onText: (text: string) => void, onVisual: (json: string) => void): ReplySplitter {
-  let mode: 'speech' | 'visual' | 'done' = 'speech';
+export function createReplySplitter(onText: (text: string) => void, onBlock: (tag: BlockTag, body: string) => void): ReplySplitter {
+  let mode: 'speech' | 'block' | 'tail' = 'speech';
+  let tag: BlockTag = 'visual';
   let held = '';
+  let finished = false;
+
+  /** Handles what is held so far; true means something was consumed and there may be more to do. */
+  function step(): boolean {
+    if (mode === 'block') {
+      const close = `</${tag}>`;
+      const end = held.indexOf(close);
+      if (end === -1) return false;
+      const body = held.slice(0, end).trim();
+      held = held.slice(end + close.length);
+      mode = 'tail';
+      if (body) onBlock(tag, body);
+      return true;
+    }
+
+    let at = -1;
+    let found: BlockTag | null = null;
+    for (const candidate of TAGS) {
+      const index = held.indexOf(`<${candidate}>`);
+      if (index !== -1 && (at === -1 || index < at)) {
+        at = index;
+        found = candidate;
+      }
+    }
+    if (found) {
+      if (mode === 'speech' && at > 0) onText(held.slice(0, at));
+      held = held.slice(at + found.length + 2);
+      tag = found;
+      mode = 'block';
+      return true;
+    }
+
+    let keep = 0;
+    for (let n = Math.min(LONGEST_OPEN - 1, held.length); n > 0; n -= 1) {
+      const tail = held.slice(-n);
+      if (OPENS.some((open) => open.startsWith(tail))) {
+        keep = n;
+        break;
+      }
+    }
+    const out = held.slice(0, held.length - keep);
+    if (mode === 'speech' && out) onText(out);
+    held = held.slice(held.length - keep);
+    return false;
+  }
 
   return {
     push(delta) {
-      if (mode === 'done') return;
+      if (finished) return;
       held += delta;
-      if (mode === 'speech') {
-        const at = held.indexOf(OPEN);
-        if (at === -1) {
-          let keep = 0;
-          for (let n = Math.min(OPEN.length - 1, held.length); n > 0; n -= 1) {
-            if (OPEN.startsWith(held.slice(-n))) {
-              keep = n;
-              break;
-            }
-          }
-          const out = held.slice(0, held.length - keep);
-          if (out) onText(out);
-          held = held.slice(held.length - keep);
-          return;
-        }
-        if (at > 0) onText(held.slice(0, at));
-        held = held.slice(at + OPEN.length);
-        mode = 'visual';
-      }
-      const end = held.indexOf(CLOSE);
-      if (end !== -1) {
-        mode = 'done';
-        const json = held.slice(0, end).trim();
-        held = '';
-        if (json) onVisual(json);
+      while (step()) {
+        // keep going until what is held needs more text
       }
     },
     flush() {
-      // A held tail that never became the tag was speech; a graphic that never closed is dropped.
+      if (finished) return;
+      finished = true;
+      // A held tail that never became a tag was speech; a block that never closed is dropped.
       if (mode === 'speech' && held) onText(held);
       held = '';
-      mode = 'done';
     },
   };
 }

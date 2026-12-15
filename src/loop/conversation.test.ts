@@ -148,6 +148,18 @@ test('speaks the reply, hands the graphic to the screen and never reads it aloud
   expect(h.turns[0].reply).toBe('Reading first.');
 });
 
+test('hands a log request to the page and keeps it out of the speech', async () => {
+  const logs: string[] = [];
+  const h = harness({ onLog: (json) => logs.push(json) });
+  void h.convo.handleCommitted('Log bench one eighty five for five');
+  await tick();
+  h.replies[0].say('Logged. <log>{"text":"Bench 185 x 5"}</log>');
+  h.replies[0].finish();
+  await tick();
+  expect(h.audio.map((a) => a.text)).toEqual(['Logged.']);
+  expect(logs).toEqual(['{"text":"Bench 185 x 5"}']);
+});
+
 test('keeps the graphic in the history the brain sees on the next turn', async () => {
   const h = harness();
   void h.convo.handleCommitted('Plan my night');

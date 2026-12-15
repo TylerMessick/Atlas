@@ -148,6 +148,19 @@ export default function App() {
           const id = cardId.current;
           setCards((current) => placeCard(current, visual, id));
         },
+        onLog(json) {
+          let text = '';
+          try {
+            text = String((JSON.parse(json) as { text?: unknown }).text ?? '').trim();
+          } catch {
+            text = '';
+          }
+          if (!text) return;
+          if (DEMO) return addLog('info', `Would queue for your sheet: ${text}`);
+          apiFetch('/api/log', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) })
+            .then(() => addLog('info', `Queued for your sheet: ${text}`))
+            .catch((error) => fail(`Could not queue the log: ${messageOf(error)}`));
+        },
       }),
     [addLog, fail, player],
   );
