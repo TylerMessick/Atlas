@@ -1,0 +1,240 @@
+import { expect, test } from 'vitest';
+import type { Msg } from './brain';
+import { createConversation, type Turn } from './conversation';
+
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+/**
+ * A conversation wired to a brain and a voice we drive by hand, with a clock
+ * we move ourselves so latency numbers are exact.
+ */
+function harness() {
+  let clock = 1000;
+  const events: string[] = [];
+  const turns: Turn[] = [];
+  const errors: string[] = [];
+  const sent: Msg[][] = [];
+  const replies: Array<{ say(text: string): void; finish(): void; fail(e: Error): void; signal: AbortSignal }> = [];
+  const audio: Array<{ text: string; arrive(): void; fail(e: Error): void }> = [];
+  const clips: Array<{ text: string; end(): void }> = [];
+
+  const convo = createConversation({
+    streamReply(messages, onDelta, signal) {
+      sent.push(messages.map((m) => ({ ...m })));
+      return new Promise<string>((resolve, reject) => {
+        let full = '';
+        replies.push({
+          say(text) {
+            full += text;
+            onDelta(text);
+          },
+          finish: () => resolve(full),
+          fail: reject,
+          signal,
+        });
+        signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+      });
+    },
+    fetchAudio(text) {
+      return new Promise<Blob>((resolve, reject) => {
+        audio.push({ text, arrive: () => resolve(new Blob([text])), fail: reject });
+      });
+    },
+    play(blob, signal) {
+      return new Promise<void>((resolve) => {
+        void blob.text().then((text) => {
+          events.push(`play:${text}`);
+          clips.push({ text, end: resolve });
+          signal.addEventListener('abort', () => {
+            events.push(`cut:${text}`);
+            resolve();
+          });
+        });
+      });
+    },
+    now: () => clock,
+    onState: (state) => events.push(`state:${state}`),
+    onTurn: (turn) => turns.push(turn),
+    onError: (message) => errors.push(message),
+    onSentence: (sentence) => events.push(`sentence:${sentence}`),
+  });
+
+  const states = () => events.filter((e) => e.startsWith('state:')).map((e) => e.slice(6));
+  return { convo, events, states, turns, errors, sent, replies, audio, clips, advance: (ms: number) => (clock += ms) };
+}
+
+/** Runs one whole turn that is already speaking its only sentence. */
+async function speakingTurn(h: ReturnType<typeof harness>, user = 'Plan my night') {
+  void h.convo.handleCommitted(user);
+  await tick();
+  h.replies.at(-1)!.say('Start with the reading for tomorrow. ');
+  h.audio.at(-1)!.arrive();
+  await tick();
+}
+
+test('reports a finished turn with exact latency numbers', async () => {
+  const h = harness();
+  void h.convo.handleCommitted('Plan my night');
+  await tick();
+  h.advance(300);
+  h.replies[0].say('Start with the reading for tomorrow. ');
+  h.advance(450);
+  h.audio[0].arrive();
+  await tick();
+  h.replies[0].finish();
+  await tick();
+  h.clips[0].end();
+  await tick();
+
+  expect(h.turns).toEqual([
+    {
+      user: 'Plan my night',
+      reply: 'Start with the reading for tomorrow.',
+      firstTokenMs: 300,
+      firstAudioMs: 750,
+      interrupted: false,
+    },
+  ]);
+  expect(h.states()).toEqual(['thinking', 'speaking', 'listening']);
+});
+
+test('sends what he said to the brain as the user turn', async () => {
+  const h = harness();
+  void h.convo.handleCommitted('  Plan my night  ');
+  await tick();
+  expect(h.sent[0]).toEqual([{ role: 'user', content: 'Plan my night' }]);
+});
+
+test('speaks every sentence in order and only goes back to listening after the last clip', async () => {
+  const h = harness();
+  void h.convo.handleCommitted('Plan my night');
+  await tick();
+  h.replies[0].say('Start with the reading for tomorrow. Then do the problem set after dinner. ');
+  h.replies[0].finish();
+  h.audio[0].arrive();
+  h.audio[1].arrive();
+  await tick();
+  h.clips[0].end();
+  await tick();
+  expect(h.states()).toEqual(['thinking', 'speaking']);
+  h.clips[1].end();
+  await tick();
+  expect(h.events.filter((e) => e.startsWith('play:'))).toEqual([
+    'play:Start with the reading for tomorrow.',
+    'play:Then do the problem set after dinner.',
+  ]);
+  expect(h.states()).toEqual(['thinking', 'speaking', 'listening']);
+});
+
+test('announces each sentence as it is handed to the voice', async () => {
+  const h = harness();
+  void h.convo.handleCommitted('Plan my night');
+  await tick();
+  h.replies[0].say('Start with the reading for tomorrow. Then do the problem set after dinner. ');
+  expect(h.events.filter((e) => e.startsWith('sentence:'))).toEqual([
+    'sentence:Start with the reading for tomorrow.',
+    'sentence:Then do the problem set after dinner.',
+  ]);
+});
+
+test('a one-word partial while Atlas is speaking does not interrupt', async () => {
+  const h = harness();
+  await speakingTurn(h);
+  h.convo.handlePartial('Okay');
+  await tick();
+  expect(h.events.some((e) => e.startsWith('cut:'))).toBe(false);
+  expect(h.replies[0].signal.aborted).toBe(false);
+  expect(h.turns).toEqual([]);
+});
+
+test('a two-word partial cuts the audio, stops the reply and marks the turn interrupted', async () => {
+  const h = harness();
+  await speakingTurn(h);
+  h.convo.handlePartial('wait no');
+  await tick();
+  expect(h.events).toContain('cut:Start with the reading for tomorrow.');
+  expect(h.replies[0].signal.aborted).toBe(true);
+  expect(h.turns).toHaveLength(1);
+  expect(h.turns[0].interrupted).toBe(true);
+  expect(h.states().at(-1)).toBe('listening');
+});
+
+test('a partial with nothing in flight changes nothing', () => {
+  const h = harness();
+  h.convo.handlePartial('wait no stop');
+  expect(h.events).toEqual([]);
+});
+
+test('a new utterance during a reply aborts the old reply and both turns are reported in order', async () => {
+  const h = harness();
+  await speakingTurn(h, 'Plan my night');
+  void h.convo.handleCommitted('Actually plan tomorrow');
+  await tick();
+  expect(h.replies[0].signal.aborted).toBe(true);
+  expect(h.events).toContain('cut:Start with the reading for tomorrow.');
+
+  h.replies[1].finish();
+  await tick();
+  expect(h.turns.map((t) => [t.user, t.interrupted])).toEqual([
+    ['Plan my night', true],
+    ['Actually plan tomorrow', false],
+  ]);
+  expect(h.sent[1]).toEqual([
+    { role: 'user', content: 'Plan my night' },
+    { role: 'assistant', content: 'Start with the reading for tomorrow.' },
+    { role: 'user', content: 'Actually plan tomorrow' },
+  ]);
+});
+
+test('ignores an utterance that is only whitespace', async () => {
+  const h = harness();
+  await h.convo.handleCommitted('   ');
+  expect(h.sent).toEqual([]);
+  expect(h.events).toEqual([]);
+});
+
+test('shows the brain error and returns to listening', async () => {
+  const h = harness();
+  void h.convo.handleCommitted('Plan my night');
+  await tick();
+  h.replies[0].fail(new Error('Claude: invalid x-api-key'));
+  await tick();
+  expect(h.errors).toEqual(['Claude: invalid x-api-key']);
+  expect(h.states().at(-1)).toBe('listening');
+  expect(h.turns).toHaveLength(1);
+  expect(h.turns[0].firstAudioMs).toBeNull();
+});
+
+test('shows a voice error and still finishes the turn', async () => {
+  const h = harness();
+  void h.convo.handleCommitted('Plan my night');
+  await tick();
+  h.replies[0].say('Start with the reading for tomorrow. ');
+  h.replies[0].finish();
+  h.audio[0].fail(new Error('ElevenLabs: This voice is not available on your plan'));
+  await tick();
+  expect(h.errors).toEqual(['ElevenLabs: This voice is not available on your plan']);
+  expect(h.states().at(-1)).toBe('listening');
+  expect(h.turns).toHaveLength(1);
+});
+
+test('sends only the last 20 messages to the brain', async () => {
+  const h = harness();
+  for (let i = 0; i < 25; i += 1) {
+    void h.convo.handleCommitted(`question ${i}`);
+    await tick();
+    h.replies[i].finish();
+    await tick();
+  }
+  expect(h.sent.at(-1)).toHaveLength(20);
+  expect(h.sent.at(-1)!.at(-1)).toEqual({ role: 'user', content: 'question 24' });
+});
+
+test('stop silences Atlas and aborts the reply', async () => {
+  const h = harness();
+  await speakingTurn(h);
+  h.convo.stop();
+  await tick();
+  expect(h.replies[0].signal.aborted).toBe(true);
+  expect(h.events).toContain('cut:Start with the reading for tomorrow.');
+});

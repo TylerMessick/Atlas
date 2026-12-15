@@ -1,0 +1,161 @@
+import type { Msg } from './brain';
+import { createSentenceChunker } from './chunker';
+import { createSpeechQueue } from './speech';
+
+export type LoopState = 'listening' | 'thinking' | 'speaking';
+
+export interface Turn {
+  user: string;
+  reply: string;
+  /** Milliseconds from the end of his sentence to the first text from the brain. */
+  firstTokenMs: number | null;
+  /** Milliseconds from the end of his sentence to the first sound from Atlas. */
+  firstAudioMs: number | null;
+  interrupted: boolean;
+}
+
+export interface ConversationDeps {
+  streamReply(messages: Msg[], onDelta: (text: string) => void, signal: AbortSignal): Promise<string>;
+  fetchAudio(text: string, signal: AbortSignal): Promise<Blob>;
+  play(blob: Blob, signal: AbortSignal): Promise<void>;
+  now(): number;
+  onState(state: LoopState): void;
+  onTurn(turn: Turn): void;
+  onError(message: string): void;
+  /** Each sentence as it is handed to the voice. Optional; the page uses it for captions and cost. */
+  onSentence?(sentence: string): void;
+}
+
+export interface Conversation {
+  handlePartial(text: string): void;
+  handleCommitted(text: string): Promise<void>;
+  stop(): void;
+}
+
+// How much recent conversation the brain sees on each turn.
+const HISTORY_SENT = 20;
+// A single stray word is usually Atlas hearing itself or a cough; two words is him talking.
+const WORDS_TO_INTERRUPT = 2;
+
+interface ActiveTurn {
+  user: string;
+  reply: string;
+  heardAt: number;
+  firstTokenMs: number | null;
+  firstAudioMs: number | null;
+  interrupted: boolean;
+  streamDone: boolean;
+  controller: AbortController;
+}
+
+const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const wordCount = (text: string) => text.trim().split(/\s+/).filter(Boolean).length;
+
+/**
+ * The call loop: one utterance in, one spoken reply out, with interruptions.
+ * It knows nothing about microphones, speakers or networks; those arrive as deps.
+ */
+export function createConversation(deps: ConversationDeps): Conversation {
+  const history: Msg[] = [];
+  let active: ActiveTurn | null = null;
+
+  const speech = createSpeechQueue({
+    fetchAudio: deps.fetchAudio,
+    play: deps.play,
+    onFirstAudio() {
+      if (!active) return;
+      if (active.firstAudioMs === null) active.firstAudioMs = deps.now() - active.heardAt;
+      deps.onState('speaking');
+    },
+    onIdle() {
+      // Idle between sentences is normal while the brain is still writing.
+      if (active?.streamDone) finish(active);
+    },
+    onError(error) {
+      deps.onError(errorMessage(error));
+    },
+  });
+
+  function finish(turn: ActiveTurn) {
+    if (active !== turn) return;
+    active = null;
+    const reply = turn.reply.trim();
+    if (reply) history.push({ role: 'assistant', content: reply });
+    deps.onTurn({
+      user: turn.user,
+      reply,
+      firstTokenMs: turn.firstTokenMs,
+      firstAudioMs: turn.firstAudioMs,
+      interrupted: turn.interrupted,
+    });
+    deps.onState('listening');
+  }
+
+  function interrupt() {
+    const turn = active;
+    if (!turn) return;
+    turn.interrupted = true;
+    turn.controller.abort();
+    speech.stop();
+    finish(turn);
+  }
+
+  return {
+    handlePartial(text) {
+      if (active && wordCount(text) >= WORDS_TO_INTERRUPT) interrupt();
+    },
+
+    async handleCommitted(text) {
+      const user = text.trim();
+      if (!user) return;
+      interrupt();
+
+      history.push({ role: 'user', content: user });
+      const turn: ActiveTurn = {
+        user,
+        reply: '',
+        heardAt: deps.now(),
+        firstTokenMs: null,
+        firstAudioMs: null,
+        interrupted: false,
+        streamDone: false,
+        controller: new AbortController(),
+      };
+      active = turn;
+      deps.onState('thinking');
+
+      const chunker = createSentenceChunker((sentence) => {
+        if (active !== turn) return;
+        deps.onSentence?.(sentence);
+        speech.enqueue(sentence);
+      });
+
+      try {
+        await deps.streamReply(
+          history.slice(-HISTORY_SENT),
+          (delta) => {
+            if (active !== turn) return;
+            if (turn.firstTokenMs === null) turn.firstTokenMs = deps.now() - turn.heardAt;
+            turn.reply += delta;
+            chunker.push(delta);
+          },
+          turn.controller.signal,
+        );
+        if (active !== turn) return;
+        chunker.flush();
+        turn.streamDone = true;
+        if (!speech.speaking) finish(turn);
+      } catch (error) {
+        // An interruption aborts the stream on purpose and has already reported the turn.
+        if (active !== turn) return;
+        deps.onError(errorMessage(error));
+        speech.stop();
+        finish(turn);
+      }
+    },
+
+    stop() {
+      interrupt();
+    },
+  };
+}
