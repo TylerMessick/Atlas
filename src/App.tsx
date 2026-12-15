@@ -8,6 +8,7 @@ import { createConversation, type Turn } from './loop/conversation';
 import { demoAudio, demoEars, demoLevels, demoPlay, demoReply } from './loop/demo';
 import type { Ears, EarsHandlers } from './loop/ears';
 import { createPlayer } from './loop/player';
+import { SILENCE_SECS } from './loop/timing';
 
 const DEMO = new URLSearchParams(window.location.search).has('demo');
 // The monthly ceiling from the design; the cost panel measures the projection against it.
@@ -110,6 +111,7 @@ export default function App() {
             },
         play: DEMO ? demoPlay : (blob, signal) => player.play(blob, signal),
         now: () => performance.now(),
+        heardDelayMs: SILENCE_SECS * 1000,
         // A reply that finishes after Stop must not flip the globe back on.
         onState: (state) => setPhase((current) => (current === 'idle' ? current : state)),
         onTurn(turn) {
@@ -345,6 +347,7 @@ export default function App() {
                   On target {stats.withinTargetPct !== null && <b>{stats.withinTargetPct}%</b>}
                 </p>
                 <Meter pct={stats.withinTargetPct} tone={stats.withinTargetPct !== null && stats.withinTargetPct < 70 ? 'warn' : 'line'} />
+                <p className="hint">Counted from the moment you stop talking.</p>
               </div>
             </div>
           </Panel>

@@ -1,5 +1,6 @@
 import type { Msg } from './brain';
 import type { Ears, EarsHandlers } from './ears';
+import { SILENCE_SECS } from './timing';
 
 /**
  * Demo mode (?demo in the address): a scripted conversation with no network,
@@ -37,7 +38,7 @@ export function demoEars(handlers: EarsHandlers, isBusy: () => boolean): Ears {
         await wait(170, stop.signal);
       }
       demoLevels.mic = 0;
-      await wait(600, stop.signal);
+      await wait(SILENCE_SECS * 1000, stop.signal);
       if (stop.signal.aborted) break;
       handlers.onCommitted(said);
       await wait(400, stop.signal);
@@ -50,19 +51,19 @@ export function demoEars(handlers: EarsHandlers, isBusy: () => boolean): Ears {
 export async function demoReply(messages: Msg[], onDelta: (t: string) => void, signal: AbortSignal): Promise<string> {
   const asked = messages[messages.length - 1]?.content ?? '';
   const reply = (SCRIPT.find(([q]) => q === asked) ?? SCRIPT[0])[1];
-  await wait(170 + Math.random() * 160, signal);
+  await wait(90 + Math.random() * 100, signal);
   let full = '';
   for (const word of reply.split(' ')) {
     if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
     full += `${word} `;
     onDelta(`${word} `);
-    await wait(18, signal);
+    await wait(10, signal);
   }
   return full;
 }
 
 export async function demoAudio(text: string, signal: AbortSignal): Promise<Blob> {
-  await wait(190 + Math.random() * 300, signal);
+  await wait(60 + Math.random() * 200, signal);
   return new Blob([text]);
 }
 

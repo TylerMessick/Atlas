@@ -1,5 +1,6 @@
 import { CommitStrategy, RealtimeEvents, Scribe } from '@elevenlabs/client';
 import { apiFetch } from '../api';
+import { SILENCE_SECS } from './timing';
 
 export interface EarsHandlers {
   onPartial(text: string): void;
@@ -16,8 +17,6 @@ export interface Ears {
 }
 
 const EARS_MODEL = 'scribe_v3_live';
-// How long a pause counts as "he has stopped talking". Shorter answers faster but cuts in on thinking pauses.
-const SILENCE_SECS = 0.6;
 
 const FAILURES = [
   'AUTH_ERROR',

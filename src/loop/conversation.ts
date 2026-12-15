@@ -7,9 +7,9 @@ export type LoopState = 'listening' | 'thinking' | 'speaking';
 export interface Turn {
   user: string;
   reply: string;
-  /** Milliseconds from the end of his sentence to the first text from the brain. */
+  /** Milliseconds from when he stopped talking to the first text from the brain. */
   firstTokenMs: number | null;
-  /** Milliseconds from the end of his sentence to the first sound from Atlas. */
+  /** Milliseconds from when he stopped talking to the first sound from Atlas. */
   firstAudioMs: number | null;
   interrupted: boolean;
 }
@@ -19,6 +19,11 @@ export interface ConversationDeps {
   fetchAudio(text: string, signal: AbortSignal): Promise<Blob>;
   play(blob: Blob, signal: AbortSignal): Promise<void>;
   now(): number;
+  /**
+   * How long before a sentence is handed over he actually stopped talking: the
+   * silence the ears wait for. Added to both timings so they count the wait he feels.
+   */
+  heardDelayMs?: number;
   onState(state: LoopState): void;
   onTurn(turn: Turn): void;
   onError(message: string): void;
@@ -57,6 +62,7 @@ const wordCount = (text: string) => text.trim().split(/\s+/).filter(Boolean).len
  */
 export function createConversation(deps: ConversationDeps): Conversation {
   const history: Msg[] = [];
+  const heardDelay = deps.heardDelayMs ?? 0;
   let active: ActiveTurn | null = null;
 
   const speech = createSpeechQueue({
@@ -64,7 +70,7 @@ export function createConversation(deps: ConversationDeps): Conversation {
     play: deps.play,
     onFirstAudio() {
       if (!active) return;
-      if (active.firstAudioMs === null) active.firstAudioMs = Math.round(deps.now() - active.heardAt);
+      if (active.firstAudioMs === null) active.firstAudioMs = Math.round(deps.now() - active.heardAt + heardDelay);
       deps.onState('speaking');
     },
     onIdle() {
@@ -135,7 +141,7 @@ export function createConversation(deps: ConversationDeps): Conversation {
           history.slice(-HISTORY_SENT),
           (delta) => {
             if (active !== turn) return;
-            if (turn.firstTokenMs === null) turn.firstTokenMs = Math.round(deps.now() - turn.heardAt);
+            if (turn.firstTokenMs === null) turn.firstTokenMs = Math.round(deps.now() - turn.heardAt + heardDelay);
             turn.reply += delta;
             chunker.push(delta);
           },

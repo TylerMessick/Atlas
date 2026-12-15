@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { Msg } from './brain';
-import { createConversation, type Turn } from './conversation';
+import { createConversation, type ConversationDeps, type Turn } from './conversation';
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
@@ -8,7 +8,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
  * A conversation wired to a brain and a voice we drive by hand, with a clock
  * we move ourselves so latency numbers are exact.
  */
-function harness() {
+function harness(extra: Partial<ConversationDeps> = {}) {
   let clock = 1000;
   const events: string[] = [];
   const turns: Turn[] = [];
@@ -57,6 +57,7 @@ function harness() {
     onTurn: (turn) => turns.push(turn),
     onError: (message) => errors.push(message),
     onSentence: (sentence) => events.push(`sentence:${sentence}`),
+    ...extra,
   });
 
   const states = () => events.filter((e) => e.startsWith('state:')).map((e) => e.slice(6));
@@ -112,6 +113,22 @@ test('reports latency in whole milliseconds', async () => {
   await tick();
   expect(h.turns[0].firstTokenMs).toBe(300);
   expect(h.turns[0].firstAudioMs).toBe(751);
+});
+
+test('counts the pause the ears waited before the commit, so timings run from when he stopped talking', async () => {
+  const h = harness({ heardDelayMs: 600 });
+  void h.convo.handleCommitted('Plan my night');
+  await tick();
+  h.advance(300);
+  h.replies[0].say('Start with the reading for tomorrow. ');
+  h.advance(450);
+  h.audio[0].arrive();
+  await tick();
+  h.replies[0].finish();
+  h.clips[0].end();
+  await tick();
+  expect(h.turns[0].firstTokenMs).toBe(900);
+  expect(h.turns[0].firstAudioMs).toBe(1350);
 });
 
 test('sends what he said to the brain as the user turn', async () => {
