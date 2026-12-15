@@ -4,7 +4,16 @@ A voice assistant you talk to through the globe on its dashboard.
 
 The browser runs the call: ElevenLabs Scribe hears you, Claude Haiku answers,
 and each sentence is spoken as soon as it is written. Speaking over Atlas
-stops it. Every number on the dashboard is measured from the live call.
+stops it.
+
+After its spoken reply the brain may add one graphic as `<visual>{json}</visual>`.
+The page keeps it out of the speech and draws it on the board: a timeline,
+checklist, comparison, numbers, bars, a note or a quiz question.
+
+The Connections view lists the built-in services and lets you add MCP servers
+(a name, an https address and, if needed, a token). They are passed to Claude's
+MCP connector, so Atlas can use them while it answers. Tokens are kept in the
+browser, not on the server.
 
 ## Run it
 
@@ -31,6 +40,6 @@ browser and never stored in this repository.
 ## Layout
 
 - `src/loop/` the call: sentence chunker, speech queue, conversation, ears, player
-- `src/hud/` the dashboard: globe, charts, session statistics and cost estimate
-- `api/` server functions: `brain`, `speak`, `ears-token`, `voices`
+- `src/hud/` the dashboard: globe, the board of graphics, connections, cost estimate
+- `api/` server functions: `brain`, `speak`, `ears-token`, `voices`, `status`
 - `docs/superpowers/plans/` the build plan

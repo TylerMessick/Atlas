@@ -1,0 +1,54 @@
+import { expect, test } from 'vitest';
+import { createReplySplitter } from './splitter';
+
+function run(deltas: string[]) {
+  const text: string[] = [];
+  const visuals: string[] = [];
+  const splitter = createReplySplitter(
+    (t) => text.push(t),
+    (v) => visuals.push(v),
+  );
+  for (const delta of deltas) splitter.push(delta);
+  splitter.flush();
+  return { spoken: text.join(''), visuals };
+}
+
+test('passes plain speech straight through', () => {
+  expect(run(['The reading. ', 'It is due first.'])).toEqual({ spoken: 'The reading. It is due first.', visuals: [] });
+});
+
+test('does not hold speech back when no tag can be starting', () => {
+  const text: string[] = [];
+  const splitter = createReplySplitter((t) => text.push(t), () => {});
+  splitter.push('Hello there');
+  expect(text.join('')).toBe('Hello there');
+});
+
+test('takes the graphic out of the speech', () => {
+  expect(run(['Reading first. ', '<visual>{"type":"list"}</visual>'])).toEqual({
+    spoken: 'Reading first. ',
+    visuals: ['{"type":"list"}'],
+  });
+});
+
+test('finds a tag that arrives in pieces', () => {
+  expect(run(['Reading first.\n<vi', 'sual>{"type":', '"clear"}</vis', 'ual>'])).toEqual({
+    spoken: 'Reading first.\n',
+    visuals: ['{"type":"clear"}'],
+  });
+});
+
+test('speaks a less-than sign that is not the tag', () => {
+  expect(run(['Three is < five, and <v', 'ery> is not ours.']).spoken).toBe('Three is < five, and <very> is not ours.');
+});
+
+test('drops a graphic that never closes', () => {
+  expect(run(['Ok. <visual>{"type":"li'])).toEqual({ spoken: 'Ok. ', visuals: [] });
+});
+
+test('ignores anything after the graphic', () => {
+  expect(run(['Ok. <visual>{"type":"clear"}</visual> trailing words'])).toEqual({
+    spoken: 'Ok. ',
+    visuals: ['{"type":"clear"}'],
+  });
+});

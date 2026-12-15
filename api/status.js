@@ -1,0 +1,16 @@
+import { checkPasscode } from './_lib/auth.js';
+import { json } from './_lib/http.js';
+
+/** GET -> which built-in services have a key set. Says yes or no, never the key. */
+export default {
+  async fetch(request) {
+    const denied = checkPasscode(request);
+    if (denied) return denied;
+    if (request.method !== 'GET') return json(405, { error: 'Use GET' });
+    return json(200, {
+      claude: Boolean(process.env.ANTHROPIC_API_KEY),
+      elevenlabs: Boolean(process.env.ELEVENLABS_API_KEY),
+      fish: Boolean(process.env.FISH_API_KEY),
+    });
+  },
+};

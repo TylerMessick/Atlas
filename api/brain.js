@@ -1,9 +1,10 @@
 import { checkPasscode } from './_lib/auth.js';
 import { json, readJson, upstreamError } from './_lib/http.js';
-import { ATLAS_SYSTEM_PROMPT, BRAIN_MODEL, MAX_REPLY_TOKENS, cleanMessages } from './_lib/prompt.js';
+import { cleanConnections } from './_lib/connections.js';
+import { BRAIN_MODEL, MAX_REPLY_TOKENS, MAX_REPLY_TOKENS_WITH_TOOLS, MCP_BETA, buildSystemPrompt, cleanMessages } from './_lib/prompt.js';
 import { createSseTextParser } from './_lib/sse.js';
 
-/** POST {messages} -> the reply as a plain text stream, one piece per model delta. */
+/** POST {messages, connections?} -> the reply as a plain text stream, one piece per model delta. */
 export default {
   async fetch(request) {
     const denied = checkPasscode(request);
@@ -15,21 +16,34 @@ export default {
     const body = await readJson(request);
     const messages = cleanMessages(body?.messages);
     if (!messages) return json(400, { error: 'Conversation is not valid' });
+    const connections = cleanConnections(body?.connections);
+    if (!connections) return json(400, { error: 'Connections are not valid' });
+
+    const headers = { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' };
+    const payload = {
+      model: BRAIN_MODEL,
+      max_tokens: MAX_REPLY_TOKENS,
+      system: buildSystemPrompt(connections),
+      messages,
+      stream: true,
+    };
+    if (connections.length > 0) {
+      // The model provider connects to each MCP server itself and runs the tool calls inside this one request.
+      headers['anthropic-beta'] = MCP_BETA;
+      payload.max_tokens = MAX_REPLY_TOKENS_WITH_TOOLS;
+      payload.mcp_servers = connections.map((c) => ({
+        type: 'url',
+        name: c.name,
+        url: c.url,
+        ...(c.token ? { authorization_token: c.token } : {}),
+      }));
+      payload.tools = connections.map((c) => ({ type: 'mcp_toolset', mcp_server_name: c.name }));
+    }
 
     const upstream = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
-      headers: {
-        'x-api-key': key,
-        'anthropic-version': '2023-06-01',
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({
-        model: BRAIN_MODEL,
-        max_tokens: MAX_REPLY_TOKENS,
-        system: ATLAS_SYSTEM_PROMPT,
-        messages,
-        stream: true,
-      }),
+      headers,
+      body: JSON.stringify(payload),
       signal: request.signal,
     });
     if (!upstream.ok || !upstream.body) return upstreamError(upstream, 'Claude');

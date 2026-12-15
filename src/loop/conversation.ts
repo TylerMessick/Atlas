@@ -1,6 +1,7 @@
 import type { Msg } from './brain';
 import { createSentenceChunker } from './chunker';
 import { createSpeechQueue } from './speech';
+import { createReplySplitter } from './splitter';
 
 export type LoopState = 'listening' | 'thinking' | 'speaking';
 
@@ -29,6 +30,8 @@ export interface ConversationDeps {
   onError(message: string): void;
   /** Each sentence as it is handed to the voice. Optional; the page uses it for captions and cost. */
   onSentence?(sentence: string): void;
+  /** The graphic the brain added to this reply, as raw JSON. Optional; the page draws it. */
+  onVisual?(json: string): void;
 }
 
 export interface Conversation {
@@ -44,7 +47,9 @@ const WORDS_TO_INTERRUPT = 2;
 
 interface ActiveTurn {
   user: string;
+  /** The words to speak, without any graphic. */
   reply: string;
+  visual: string | null;
   heardAt: number;
   firstTokenMs: number | null;
   firstAudioMs: number | null;
@@ -86,7 +91,9 @@ export function createConversation(deps: ConversationDeps): Conversation {
     if (active !== turn) return;
     active = null;
     const reply = turn.reply.trim();
-    if (reply) history.push({ role: 'assistant', content: reply });
+    // The brain sees its own graphic again next turn, so it knows what is on screen and keeps the format.
+    const said = [reply, turn.visual ? `<visual>${turn.visual}</visual>` : ''].filter(Boolean).join('\n');
+    if (said) history.push({ role: 'assistant', content: said });
     deps.onTurn({
       user: turn.user,
       reply,
@@ -120,6 +127,7 @@ export function createConversation(deps: ConversationDeps): Conversation {
       const turn: ActiveTurn = {
         user,
         reply: '',
+        visual: null,
         heardAt: deps.now(),
         firstTokenMs: null,
         firstAudioMs: null,
@@ -136,18 +144,29 @@ export function createConversation(deps: ConversationDeps): Conversation {
         speech.enqueue(sentence);
       });
 
+      const splitter = createReplySplitter(
+        (spoken) => {
+          turn.reply += spoken;
+          chunker.push(spoken);
+        },
+        (json) => {
+          turn.visual = json;
+          deps.onVisual?.(json);
+        },
+      );
+
       try {
         await deps.streamReply(
           history.slice(-HISTORY_SENT),
           (delta) => {
             if (active !== turn) return;
             if (turn.firstTokenMs === null) turn.firstTokenMs = Math.round(deps.now() - turn.heardAt + heardDelay);
-            turn.reply += delta;
-            chunker.push(delta);
+            splitter.push(delta);
           },
           turn.controller.signal,
         );
         if (active !== turn) return;
+        splitter.flush();
         chunker.flush();
         turn.streamDone = true;
         if (!speech.speaking) finish(turn);

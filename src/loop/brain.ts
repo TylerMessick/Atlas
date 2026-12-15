@@ -1,4 +1,5 @@
 import { apiFetch } from '../api';
+import type { Connection } from '../connections';
 
 export type Msg = { role: 'user' | 'assistant'; content: string };
 
@@ -7,11 +8,12 @@ export async function streamReply(
   messages: Msg[],
   onDelta: (text: string) => void,
   signal: AbortSignal,
+  connections: Connection[] = [],
 ): Promise<string> {
   const response = await apiFetch('/api/brain', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ messages }),
+    body: JSON.stringify(connections.length ? { messages, connections } : { messages }),
     signal,
   });
   if (!response.body) return '';

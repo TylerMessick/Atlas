@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiFetch, getPasscode, setPasscode } from './api';
-import { Bars, Gauge, Histogram, LineChart, Meter, Panel, Trace } from './hud/charts';
+import { addConnection, loadConnections, removeConnection, saveConnections, type Connection } from './connections';
+import { Board } from './hud/Board';
+import { Meter, Panel } from './hud/charts';
+import { Connections, type Status } from './hud/Connections';
 import { Core, type Phase, type Signals } from './hud/Core';
-import { TARGET_MS, computeStats, estimateCost, type VoiceProvider } from './hud/stats';
+import { estimateCost, type VoiceProvider } from './hud/stats';
+import { parseVisual, placeCard, type Card } from './hud/visual';
 import { streamReply } from './loop/brain';
 import { createConversation, type Turn } from './loop/conversation';
 import { demoAudio, demoEars, demoLevels, demoPlay, demoReply } from './loop/demo';
@@ -15,8 +19,13 @@ const PINNED_DEMO = Boolean((window as { __ATLAS_DEMO__?: boolean }).__ATLAS_DEM
 const DEMO = PINNED_DEMO || new URLSearchParams(window.location.search).has('demo');
 // The monthly ceiling from the design; the cost panel measures the projection against it.
 const BUDGET_USD = 20;
-const TABS = ['Overview', 'Schedule', 'Training', 'Tasks', 'Briefing'];
-const SPEED_LABELS = ['Fast', 'Good', 'Slow', 'Too slow'];
+type View = 'atlas' | 'connections' | 'cost' | 'system';
+const VIEWS: Array<[View, string]> = [
+  ['atlas', 'Atlas'],
+  ['connections', 'Connections'],
+  ['cost', 'Cost'],
+  ['system', 'System'],
+];
 const PHASE_LABEL = { idle: 'Standing by', listening: 'Listening', thinking: 'Thinking', speaking: 'Speaking' } as const;
 
 type LogKind = 'info' | 'heard' | 'atlas' | 'turn' | 'warn' | 'error';
@@ -45,8 +54,6 @@ const save = (key: string, value: string) => {
 const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour12: false });
 const mmss = (s: number) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const money = (n: number) => (n === 0 ? '$0.00' : n < 0.01 ? 'under 1\u00a2' : `$${n.toFixed(2)}`);
-const ms = (n: number | null) => (n === null ? '--' : `${n} ms`);
-const TARGET_LABEL = `${TARGET_MS / 1000} second`;
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 export default function App() {
@@ -65,6 +72,10 @@ export default function App() {
   const [speechChars, setSpeechChars] = useState(0);
   const [liveSecs, setLiveSecs] = useState(0);
   const [now, setNow] = useState(Date.now());
+  const [view, setView] = useState<View>('atlas');
+  const [cards, setCards] = useState<Card[]>([]);
+  const [connections, setConnections] = useState<Connection[]>(loadConnections);
+  const [status, setStatus] = useState<Status | null>(null);
 
   const [player] = useState(createPlayer);
   const phaseRef = useRef(phase);
@@ -74,6 +85,9 @@ export default function App() {
   const ears = useRef<Ears | null>(null);
   const micNode = useRef<AnalyserNode | null>(null);
   const logId = useRef(0);
+  const cardId = useRef(0);
+  const connectionsRef = useRef(connections);
+  connectionsRef.current = connections;
   const logBox = useRef<HTMLOListElement>(null);
 
   const addLog = useCallback((kind: LogKind, text: string) => {
@@ -97,7 +111,7 @@ export default function App() {
   const convo = useMemo(
     () =>
       createConversation({
-        streamReply: DEMO ? demoReply : streamReply,
+        streamReply: DEMO ? demoReply : (messages, onDelta, signal) => streamReply(messages, onDelta, signal, connectionsRef.current),
         fetchAudio: DEMO
           ? demoAudio
           : async (text, signal) => {
@@ -126,6 +140,13 @@ export default function App() {
         onSentence(sentence) {
           setCaption(sentence);
           setSpeechChars((chars) => chars + sentence.length);
+        },
+        onVisual(json) {
+          const visual = parseVisual(json);
+          if (!visual) return;
+          cardId.current += 1;
+          const id = cardId.current;
+          setCards((current) => placeCard(current, visual, id));
         },
       }),
     [addLog, fail, player],
@@ -216,7 +237,6 @@ export default function App() {
       voice: () => (DEMO ? demoLevels.voice : level(player.voice())),
     };
   }, [player]);
-  const combined = useCallback(() => Math.max(signals.mic(), signals.voice()), [signals]);
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -245,6 +265,23 @@ export default function App() {
     };
   }, [unlocked, addLog, fail]);
 
+  useEffect(() => {
+    if (!unlocked || DEMO) return;
+    let cancelled = false;
+    apiFetch('/api/status')
+      .then((response) => response.json())
+      .then((answer: Status) => {
+        if (!cancelled) setStatus(answer);
+      })
+      .catch(() => {
+        // The voice list request reports a locked or unreachable server; this one stays quiet.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [unlocked]);
+
+  useEffect(() => saveConnections(connections), [connections]);
   useEffect(() => save('atlas.provider', provider), [provider]);
   useEffect(() => save('atlas.voice', voiceId), [voiceId]);
   useEffect(() => save('atlas.fishVoice', fishVoice), [fishVoice]);
@@ -252,7 +289,7 @@ export default function App() {
   useEffect(() => {
     const box = logBox.current;
     if (box) box.scrollTop = box.scrollHeight;
-  }, [log]);
+  }, [log, view]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -267,15 +304,8 @@ export default function App() {
 
   useEffect(() => stop, [stop]);
 
-  const stats = computeStats(turns);
   const cost = estimateCost({ speechChars, provider, sessionSeconds: liveSecs, turns: turns.length });
-  const answered = turns.map((t) => t.firstAudioMs).filter((v): v is number => v !== null);
-  const late = stats.lastMs !== null && stats.lastMs > TARGET_MS;
-  const talk = stats.heardWords + stats.spokenWords;
-  const youPct = talk ? Math.round((stats.heardWords / talk) * 100) : null;
   const overBudget = cost.monthAt30Min !== null && cost.monthAt30Min > BUDGET_USD;
-  const h = stats.histogram;
-  const speedMix = [h[0] + h[1], h[2], h[3] + h[4], h[5]];
 
   return (
     <div className={`hud phase-${phase}`}>
@@ -292,31 +322,22 @@ export default function App() {
             </p>
           </div>
         </div>
-        <dl className="readline">
-          <div>
-            <dt>First sound</dt>
-            <dd>{ms(stats.lastMs)}</dd>
-          </div>
-          <div>
-            <dt>Typical</dt>
-            <dd>{ms(stats.medianMs)}</dd>
-          </div>
-          <div>
-            <dt>Exchanges</dt>
-            <dd>{stats.turns}</dd>
-          </div>
-        </dl>
         <div className="top-right">
-          <nav className="tabs" aria-label="Sections">
-            {TABS.map((tab, i) => (
-              <button key={tab} type="button" className={i === 0 ? 'on' : ''} disabled={i !== 0} title={i === 0 ? undefined : 'Not connected yet'}>
-                {tab}
+          <nav className="tabs" aria-label="Views">
+            {VIEWS.map(([id, label]) => (
+              <button key={id} type="button" className={view === id ? 'on' : ''} aria-pressed={view === id} onClick={() => setView(id)}>
+                {label}
               </button>
             ))}
           </nav>
           <p className="clock">
+            {cards.length > 0 && (
+              <button type="button" onClick={() => setCards([])}>
+                Clear screen
+              </button>
+            )}
+            <span>{new Date(now).toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}</span>
             <span>{new Date(now).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>
-            <span>Session {mmss(liveSecs)}</span>
           </p>
         </div>
       </header>
@@ -331,228 +352,151 @@ export default function App() {
       )}
 
       <main className="grid">
-        <div className="col">
-          <Panel title="Reflex">
-            <div className="split">
-              <div>
-                <p className="kv">Your voice</p>
-                <Trace read={signals.mic} label="Live microphone level" />
-                <p className="kv gap">Recent answers</p>
-                <Bars values={answered} label="Response time of recent turns" />
-              </div>
-              <div>
-                <p className="big">
-                  <span className={late ? 'warn' : ''}>{stats.lastMs ?? '--'}</span> ms to first sound
-                </p>
-                <p className="kv">Target {TARGET_LABEL}</p>
-                <p className="kv gap">
-                  On target {stats.withinTargetPct !== null && <b>{stats.withinTargetPct}%</b>}
-                </p>
-                <Meter pct={stats.withinTargetPct} tone={stats.withinTargetPct !== null && stats.withinTargetPct < 70 ? 'warn' : 'line'} />
-                <p className="hint">Counted from the moment you stop talking.</p>
-              </div>
-            </div>
-          </Panel>
-
-          <Panel title="Response history" className="fit">
-            <div className="pair">
-              <figure>
-                <figcaption>Each answer, in milliseconds</figcaption>
-                <LineChart
-                  label="First word and first audio time for each turn"
-                  series={[
-                    { name: 'First word', values: turns.map((t) => t.firstTokenMs), color: '#5aa6ee' },
-                    { name: 'First audio', values: turns.map((t) => t.firstAudioMs), color: '#e6f5ff' },
-                  ]}
-                />
-              </figure>
-              <figure>
-                <figcaption>Speed mix</figcaption>
-                <Histogram values={speedMix} labels={SPEED_LABELS} lateFrom={2} label="How many answers were fast, good, slow or too slow" />
-              </figure>
-            </div>
-            <div className="gauges">
-              <Gauge value={stats.firstTokenMedianMs} max={2000} label="First word" />
-              <Gauge value={stats.medianMs} max={2000} label="Typical" />
-              <Gauge value={stats.lastMs} max={2000} label="Latest" />
-            </div>
-          </Panel>
-
-          <Panel title="Signal">
-            <div className="pair fill">
-              <figure>
-                <figcaption>You</figcaption>
-                <Trace read={signals.mic} label="Your voice level" />
-              </figure>
-              <figure>
-                <figcaption>Atlas</figcaption>
-                <Trace read={signals.voice} color="#e6f5ff" label="Atlas voice level" />
-              </figure>
-            </div>
-            <dl className="facts">
-              <div>
-                <dt>Words heard</dt>
-                <dd>{stats.heardWords}</dd>
-              </div>
-              <div>
-                <dt>Words spoken</dt>
-                <dd>{stats.spokenWords}</dd>
-              </div>
-              <div>
-                <dt>Interruptions</dt>
-                <dd>{stats.interruptions}</dd>
-              </div>
-            </dl>
-            <p className="kv between">
-              <span>Talk share</span>
-              {youPct !== null && (
-                <span>
-                  You <b>{youPct}%</b> &nbsp; Atlas <b>{100 - youPct}%</b>
-                </span>
-              )}
-            </p>
-            <Meter pct={youPct} />
-          </Panel>
-        </div>
+        <Board cards={cards.filter((card) => card.side === 'left')} />
 
         <Core phase={phase} signals={signals} onToggle={toggle} partial={partial} caption={caption} />
 
-        <div className="col">
-          <Panel title="Voice" className="fit">
-            <div className="seg" role="group" aria-label="Voice provider">
-              <button type="button" className={provider === 'elevenlabs' ? 'on' : ''} aria-pressed={provider === 'elevenlabs'} onClick={() => setProvider('elevenlabs')}>
-                ElevenLabs
-              </button>
-              <button type="button" className={provider === 'fish' ? 'on' : ''} aria-pressed={provider === 'fish'} onClick={() => setProvider('fish')}>
-                Fish Audio
-              </button>
-            </div>
-            {provider === 'elevenlabs' ? (
-              <div className="pair">
-                <label className="field">
-                  Voice
-                  <select value={voices.some((v) => v.id === voiceId) ? voiceId : ''} onChange={(e) => setVoiceId(e.target.value)}>
-                    <option value="">{voiceId && !voices.some((v) => v.id === voiceId) ? 'Pasted ID' : 'Mark Boulder (default)'}</option>
-                    {voices.map((v) => (
-                      <option key={v.id} value={v.id}>
-                        {v.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="field">
-                  Or paste a voice ID
-                  <input value={voiceId} onChange={(e) => setVoiceId(e.target.value)} placeholder="ElevenLabs voice ID" spellCheck={false} />
-                </label>
-              </div>
-            ) : (
-              <label className="field">
-                Fish voice ID (blank uses Fish's default)
-                <input value={fishVoice} onChange={(e) => setFishVoice(e.target.value)} placeholder="Fish Audio voice ID" spellCheck={false} />
-              </label>
+        {view === 'atlas' ? (
+          <Board cards={cards.filter((card) => card.side === 'right')} hint="Graphics land here as you talk." />
+        ) : (
+          <div className="col side">
+            {view === 'connections' && (
+              <Connections
+                demo={DEMO}
+                status={status}
+                list={connections}
+                onAdd={(input) => {
+                  const added = addConnection(connections, input);
+                  if ('error' in added) return added.error;
+                  setConnections(added.list);
+                  return null;
+                }}
+                onRemove={(name) => setConnections((list) => removeConnection(list, name))}
+              />
             )}
-            <dl className="facts">
-              <div>
-                <dt>Session</dt>
-                <dd>{mmss(liveSecs)}</dd>
-              </div>
-              <div>
-                <dt>Exchanges</dt>
-                <dd>{stats.turns}</dd>
-              </div>
-              <div>
-                <dt>Characters</dt>
-                <dd>{speechChars}</dd>
-              </div>
-            </dl>
-            <p className="hint">A voice change applies from Atlas's next sentence.</p>
-          </Panel>
-
-          <Panel title="Cost" className="fit">
-            <table className="cost">
-              <tbody>
-                <tr>
-                  <th scope="row">Voice</th>
-                  <td>{speechChars} characters</td>
-                  <td>{money(cost.voice)}</td>
-                </tr>
-                <tr>
-                  <th scope="row">Ears</th>
-                  <td>{mmss(liveSecs)} listening</td>
-                  <td>{money(cost.ears)}</td>
-                </tr>
-                <tr>
-                  <th scope="row">Brain</th>
-                  <td>{turns.length} exchanges</td>
-                  <td>{money(cost.brain)}</td>
-                </tr>
-                <tr className="sum">
-                  <th scope="row">Session</th>
-                  <td />
-                  <td>{money(cost.total)}</td>
-                </tr>
-              </tbody>
-            </table>
-            <p className="kv gap between">
-              <span>A month at 30 minutes a day</span>
-              {cost.monthAt30Min === null ? (
-                <span>After 30 seconds of talk</span>
-              ) : (
-                <span>
-                  <b className={overBudget ? 'warn' : ''}>${cost.monthAt30Min.toFixed(0)}</b> of ${BUDGET_USD}
-                </span>
-              )}
-            </p>
-            <Meter pct={cost.monthAt30Min === null ? null : (cost.monthAt30Min / BUDGET_USD) * 100} tone={overBudget ? 'warn' : 'ok'} />
-            <p className="hint">Estimate from published rates, not a bill.</p>
-          </Panel>
-
-          <Panel title="Log" className="grow">
-            <ol className="log" ref={logBox} aria-label="Event log">
-              {log.length === 0 && <li className="info">Awaiting first contact.</li>}
-              {log.map((line) => (
-                <li key={line.id} className={line.kind}>
-                  <time>{clock(line.at)}</time> <b>{LOG_LABEL[line.kind]}</b> {line.text}
-                </li>
-              ))}
-            </ol>
-          </Panel>
-        </div>
+            {view === 'cost' && (
+              <>
+                <Panel title="Cost" className="fit">
+                  <table className="cost">
+                    <tbody>
+                      <tr>
+                        <th scope="row">Voice</th>
+                        <td>{speechChars} characters</td>
+                        <td>{money(cost.voice)}</td>
+                      </tr>
+                      <tr>
+                        <th scope="row">Ears</th>
+                        <td>{mmss(liveSecs)} listening</td>
+                        <td>{money(cost.ears)}</td>
+                      </tr>
+                      <tr>
+                        <th scope="row">Brain</th>
+                        <td>{turns.length} exchanges</td>
+                        <td>{money(cost.brain)}</td>
+                      </tr>
+                      <tr className="sum">
+                        <th scope="row">Session</th>
+                        <td />
+                        <td>{money(cost.total)}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                  <p className="kv gap between">
+                    <span>A month at 30 minutes a day</span>
+                    {cost.monthAt30Min === null ? (
+                      <span>After 30 seconds of talk</span>
+                    ) : (
+                      <span>
+                        <b className={overBudget ? 'warn' : ''}>${cost.monthAt30Min.toFixed(0)}</b> of ${BUDGET_USD}
+                      </span>
+                    )}
+                  </p>
+                  <Meter pct={cost.monthAt30Min === null ? null : (cost.monthAt30Min / BUDGET_USD) * 100} tone={overBudget ? 'warn' : 'ok'} />
+                  <p className="hint">Estimate from published rates, not a bill.</p>
+                </Panel>
+              </>
+            )}
+            {view === 'system' && (
+              <>
+                <Panel title="Voice" className="fit">
+                  <div className="seg" role="group" aria-label="Voice provider">
+                    <button type="button" className={provider === 'elevenlabs' ? 'on' : ''} aria-pressed={provider === 'elevenlabs'} onClick={() => setProvider('elevenlabs')}>
+                      ElevenLabs
+                    </button>
+                    <button type="button" className={provider === 'fish' ? 'on' : ''} aria-pressed={provider === 'fish'} onClick={() => setProvider('fish')}>
+                      Fish Audio
+                    </button>
+                  </div>
+                  {provider === 'elevenlabs' ? (
+                    <div className="pair">
+                      <label className="field">
+                        Voice
+                        <select value={voices.some((v) => v.id === voiceId) ? voiceId : ''} onChange={(e) => setVoiceId(e.target.value)}>
+                          <option value="">{voiceId && !voices.some((v) => v.id === voiceId) ? 'Pasted ID' : 'Mark Boulder (default)'}</option>
+                          {voices.map((v) => (
+                            <option key={v.id} value={v.id}>
+                              {v.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="field">
+                        Or paste a voice ID
+                        <input value={voiceId} onChange={(e) => setVoiceId(e.target.value)} placeholder="ElevenLabs voice ID" spellCheck={false} />
+                      </label>
+                    </div>
+                  ) : (
+                    <label className="field">
+                      Fish voice ID (blank uses Fish's default)
+                      <input value={fishVoice} onChange={(e) => setFishVoice(e.target.value)} placeholder="Fish Audio voice ID" spellCheck={false} />
+                    </label>
+                  )}
+                  <dl className="facts">
+                    <div>
+                      <dt>Session</dt>
+                      <dd>{mmss(liveSecs)}</dd>
+                    </div>
+                    <div>
+                      <dt>Exchanges</dt>
+                      <dd>{turns.length}</dd>
+                    </div>
+                    <div>
+                      <dt>Characters</dt>
+                      <dd>{speechChars}</dd>
+                    </div>
+                  </dl>
+                  <p className="hint">A voice change applies from Atlas's next sentence.</p>
+                </Panel>
+                <Panel title="Log" className="grow">
+                  <ol className="log" ref={logBox} aria-label="Event log">
+                    {log.length === 0 && <li className="info">Awaiting first contact.</li>}
+                    {log.map((line) => (
+                      <li key={line.id} className={line.kind}>
+                        <time>{clock(line.at)}</time> <b>{LOG_LABEL[line.kind]}</b> {line.text}
+                      </li>
+                    ))}
+                  </ol>
+                </Panel>
+                <p className="tools">
+                  {!DEMO && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        stop();
+                        setPasscode('');
+                        setUnlocked(false);
+                      }}
+                    >
+                      Lock
+                    </button>
+                  )}
+                  {!PINNED_DEMO && <a href={DEMO ? window.location.pathname : '?demo'}>{DEMO ? 'Exit demo' : 'Demo'}</a>}
+                </p>
+              </>
+            )}
+          </div>
+        )}
       </main>
-
-      <footer className="bottom">
-        <div className="cell">
-          <p className="kv">Live signal</p>
-          <Trace read={combined} label="Combined audio activity" />
-        </div>
-        <div className="cell">
-          <p className="kv">Target {TARGET_LABEL}</p>
-          <p className={`verdict ${late ? 'warn' : ''}`}>{stats.lastMs === null ? 'Standing by' : late ? 'Slow' : 'On pace'}</p>
-        </div>
-        <div className="plate">
-          <p>{stats.withinTargetPct === null ? 'No answers yet' : `On target ${stats.withinTargetPct}%`}</p>
-          <Meter pct={stats.withinTargetPct} />
-        </div>
-        <div className="cell">
-          <p className="kv">This session</p>
-          <Bars values={answered} slots={32} label="Response time across the session" />
-        </div>
-        <div className="cell tools">
-          {!DEMO && (
-            <button
-              type="button"
-              onClick={() => {
-                stop();
-                setPasscode('');
-                setUnlocked(false);
-              }}
-            >
-              Lock
-            </button>
-          )}
-          {!PINNED_DEMO && <a href={DEMO ? window.location.pathname : '?demo'}>{DEMO ? 'Exit demo' : 'Demo'}</a>}
-        </div>
-      </footer>
 
       {!unlocked && (
         <Gate

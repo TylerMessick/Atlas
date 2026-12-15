@@ -2,6 +2,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import brain from './brain.js';
 import earsToken from './ears-token.js';
 import speak from './speak.js';
+import status from './status.js';
 import voices from './voices.js';
 
 const call = (path, { method = 'POST', body, key = 'pass' } = {}) =>
@@ -86,10 +87,62 @@ test('brain streams the model text back even when the first upstream chunk has n
   expect(init.headers['anthropic-version']).toBe('2023-06-01');
   const sent = JSON.parse(init.body);
   expect(sent.model).toBe('claude-haiku-5-5');
-  expect(sent.max_tokens).toBe(300);
+  expect(sent.max_tokens).toBe(700);
   expect(sent.stream).toBe(true);
   expect(sent.messages).toEqual(hello.messages);
   expect(sent.system).toContain('Atlas');
+});
+
+test('brain hands his connections to the model as MCP servers', async () => {
+  configure({ ANTHROPIC_API_KEY: 'k' });
+  const outbound = provider(() => new Response(chunked([sseDelta('Checking.')]), { status: 200 }));
+  const body = {
+    messages: [{ role: 'user', content: 'How far did I run?' }],
+    connections: [{ name: 'Strava', url: 'https://strava.example.com/mcp', token: 'abc' }],
+  };
+  const res = await brain.fetch(call('/api/brain', { body }));
+  expect(res.status).toBe(200);
+  const [, init] = outbound.mock.calls[0];
+  expect(init.headers['anthropic-beta']).toBe('mcp-client-2025-11-20');
+  const sent = JSON.parse(init.body);
+  expect(sent.mcp_servers).toEqual([{ type: 'url', name: 'strava', url: 'https://strava.example.com/mcp', authorization_token: 'abc' }]);
+  expect(sent.tools).toEqual([{ type: 'mcp_toolset', mcp_server_name: 'strava' }]);
+  expect(sent.system).toContain('Strava');
+  expect(sent.system).toContain('never spend money');
+});
+
+test('brain sends no MCP fields when he has no connections', async () => {
+  configure({ ANTHROPIC_API_KEY: 'k' });
+  const outbound = provider(() => new Response(chunked([sseDelta('Hi.')]), { status: 200 }));
+  await brain.fetch(call('/api/brain', { body: { messages: [{ role: 'user', content: 'Hi' }] } }));
+  const [, init] = outbound.mock.calls[0];
+  const sent = JSON.parse(init.body);
+  expect(init.headers['anthropic-beta']).toBeUndefined();
+  expect(sent.mcp_servers).toBeUndefined();
+  expect(sent.tools).toBeUndefined();
+});
+
+test('brain refuses a connection that is not https before calling the model', async () => {
+  configure({ ANTHROPIC_API_KEY: 'k' });
+  const outbound = provider(() => new Response('', { status: 200 }));
+  const res = await brain.fetch(
+    call('/api/brain', { body: { messages: [{ role: 'user', content: 'Hi' }], connections: [{ name: 'X', url: 'http://x.example.com' }] } }),
+  );
+  expect(res.status).toBe(400);
+  expect(outbound).not.toHaveBeenCalled();
+});
+
+test('status says which keys are set without revealing them', async () => {
+  configure({ ANTHROPIC_API_KEY: 'k', ELEVENLABS_API_KEY: '' });
+  const res = await status.fetch(call('/api/status', { method: 'GET' }));
+  expect(res.status).toBe(200);
+  expect(await res.json()).toEqual({ claude: true, elevenlabs: false, fish: false });
+});
+
+test('status is locked like everything else', async () => {
+  configure();
+  const res = await status.fetch(call('/api/status', { method: 'GET', key: 'wrong' }));
+  expect(res.status).toBe(401);
 });
 
 test('brain passes on the model provider status and message', async () => {

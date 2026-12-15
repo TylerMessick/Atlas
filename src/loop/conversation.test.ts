@@ -131,6 +131,39 @@ test('counts the pause the ears waited before the commit, so timings run from wh
   expect(h.turns[0].firstAudioMs).toBe(1350);
 });
 
+test('speaks the reply, hands the graphic to the screen and never reads it aloud', async () => {
+  const visuals: string[] = [];
+  const h = harness({ onVisual: (json) => visuals.push(json) });
+  void h.convo.handleCommitted('Plan my night');
+  await tick();
+  h.replies[0].say('Reading first. <visual>{"type":"clear"}</visual>');
+  h.replies[0].finish();
+  await tick();
+  expect(h.audio.map((a) => a.text)).toEqual(['Reading first.']);
+  expect(visuals).toEqual(['{"type":"clear"}']);
+  h.audio[0].arrive();
+  await tick();
+  h.clips[0].end();
+  await tick();
+  expect(h.turns[0].reply).toBe('Reading first.');
+});
+
+test('keeps the graphic in the history the brain sees on the next turn', async () => {
+  const h = harness();
+  void h.convo.handleCommitted('Plan my night');
+  await tick();
+  h.replies[0].say('Reading first. <visual>{"type":"clear"}</visual>');
+  h.replies[0].finish();
+  await tick();
+  h.audio[0].arrive();
+  await tick();
+  h.clips[0].end();
+  await tick();
+  void h.convo.handleCommitted('And then?');
+  await tick();
+  expect(h.sent[1][1]).toEqual({ role: 'assistant', content: 'Reading first.\n<visual>{"type":"clear"}</visual>' });
+});
+
 test('sends what he said to the brain as the user turn', async () => {
   const h = harness();
   void h.convo.handleCommitted('  Plan my night  ');

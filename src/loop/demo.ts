@@ -8,9 +8,30 @@ import { SILENCE_SECS } from './timing';
  * keys are set. Everything here is simulated and the page says so.
  */
 const SCRIPT: Array<[string, string]> = [
-  ['Atlas, what should I hit first tonight?', 'The reading. It is due first and it is the shortest. Want the rest ordered after it?'],
-  ['Yeah, order the rest.', 'Problem set second, then the essay outline. Stop at nine forty-five so you are not wrecked tomorrow.'],
-  ['How long for the problem set?', 'About fifty minutes if you skip the optional ones. Go deeper on any of them?'],
+  [
+    'Atlas, what should I hit first tonight?',
+    'The reading. It is due first and it is the shortest. Problem set second, then the essay outline. <visual>{"type":"timeline","title":"Tonight","steps":[{"time":"7:30","label":"Reading"},{"time":"8:15","label":"Problem set"},{"time":"9:15","label":"Essay outline"},{"time":"9:45","label":"Lights out"}]}</visual>',
+  ],
+  [
+    'Teach me containment, then quiz me.',
+    'Containment was the plan to stop Soviet influence from spreading, not to roll it back. Quick check on your screen. <visual>{"type":"quiz","title":"Containment","question":"Who laid out containment in the 1946 Long Telegram?","options":["Dean Acheson","George Kennan","George Marshall"],"answer":1,"why":"Kennan sent it from Moscow in February 1946."}</visual>',
+  ],
+  [
+    'Compare running before class against after dinner.',
+    'Before class wins if you are asleep by ten. After dinner is easier to keep. <visual>{"type":"compare","title":"When to run","columns":["Before class","After dinner"],"rows":[{"label":"Energy","values":["Fresh","Spent"]},{"label":"Risk","values":["Needs an early night","Gets bumped"]},{"label":"Recovery","values":["All day","Overnight"]}]}</visual>',
+  ],
+  [
+    'My five K is twenty four ten and I want twenty two flat.',
+    'Two minutes ten to find. That is about twenty six seconds a kilometer. <visual>{"type":"stats","title":"Five K","stats":[{"value":"24:10","label":"now"},{"value":"22:00","label":"goal"},{"value":"2:10","label":"to cut"}]}</visual>',
+  ],
+  [
+    'What is the French for a meeting?',
+    'Un rendez-vous. It also covers an appointment. <visual>{"type":"note","title":"le rendez-vous","body":"A meeting or an appointment.","example":"J\'ai un rendez-vous à neuf heures."}</visual>',
+  ],
+  [
+    'Hold three app ideas for me. Trail app, habit tracker, drone builder.',
+    'Held. Which one gets the first weekend? <visual>{"type":"list","title":"App ideas","items":["Trail app","Habit tracker","Drone builder"]}</visual>',
+  ],
 ];
 
 const wait = (ms: number, signal?: AbortSignal) =>
