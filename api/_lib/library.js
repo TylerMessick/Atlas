@@ -1,9 +1,10 @@
 // The store that a scheduled Claude task fills from Tyler's files (table public.atlas_library).
 // The address is not a secret; reading the table needs the secret key, which lives only in the server environment.
 const DEFAULT_URL = 'https://wubgyuxmcettzeirirlu.supabase.co';
-// Room for the calendar digest (3,000), the fitness digest (6,000), the list of training days (2,500)
-// and the full activity log from Strava (9,000) together, with some to spare.
-const MAX_LIBRARY_CHARS = 24000;
+// Every record gets its own room, so a long one can never push another out: the calendar, the tracker digest,
+// the food log, the activity log, the body log (sleep, health, lifts, weight) and the training days.
+const MAX_RECORD_CHARS = 9000;
+const MAX_LIBRARY_CHARS = 48000;
 const FRESH_FOR_MS = 60_000;
 
 let cache = { at: -Infinity, text: '' };
@@ -25,7 +26,11 @@ export function storeUrl(env = process.env) {
 export function formatLibrary(rows) {
   const text = (Array.isArray(rows) ? rows : [])
     .filter((row) => typeof row?.content === 'string' && row.content.trim())
-    .map((row) => `${row.title ?? 'Records'} (synced ${row.synced_at ?? 'at an unknown time'})\n${row.content.trim()}`)
+    .map((row) => {
+      const content = row.content.trim();
+      const clipped = content.length > MAX_RECORD_CHARS ? `${content.slice(0, MAX_RECORD_CHARS - 1)}…` : content;
+      return `${row.title ?? 'Records'} (synced ${row.synced_at ?? 'at an unknown time'})\n${clipped}`;
+    })
     .join('\n\n');
   return text.length > MAX_LIBRARY_CHARS ? `${text.slice(0, MAX_LIBRARY_CHARS - 1)}…` : text;
 }

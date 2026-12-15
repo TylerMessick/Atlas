@@ -39,9 +39,11 @@ test('carries on without the records when the store cannot be reached', async ()
 });
 
 test('keeps the records short enough to sit in every question', () => {
-  const text = formatLibrary([{ title: 'Big', content: 'x'.repeat(40000), synced_at: '2026-12-15T18:00:00Z' }]);
-  expect(text.length).toBeLessThanOrEqual(24000);
-  expect(text.length).toBeGreaterThan(20000);
+  const text = formatLibrary([{ title: 'Big', content: 'x'.repeat(40000), synced_at: '2026-12-15T18:00:00Z' }, { title: 'Small', content: 'sleep 7 h', synced_at: '2026-12-15T18:00:00Z' }]);
+  expect(text.length).toBeLessThanOrEqual(48000);
+  expect(text.length).toBeLessThan(9200);
+  // One long record never pushes the next one out.
+  expect(text).toContain('sleep 7 h');
 });
 
 test('reads the days he trained, by kind, from the synced list', () => {
