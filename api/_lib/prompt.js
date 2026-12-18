@@ -103,6 +103,27 @@ More shapes. Pick the one that fits the subject best, and fill it from his recor
 {"type":"alert","level":"warn","text":"...","action":"..."} level is info, ok, warn or danger
 {"type":"goal","goal":"Run a 6:00 mile","due":"2027-05-01","milestones":[{"label":"Break 7:00","done":false}]} a goal and its milestones
 {"type":"sleep","night":"Nov 26","bed":"10:31 PM","wake":"7:25 AM","score":96,"stages":[{"stage":"core","minutes":43},{"stage":"deep","minutes":54}]} a night of sleep in stage order, stage is awake, rem, core or deep
+Niche shapes, for the moment they fit exactly:
+{"type":"fuelclock","fluidUnit":"oz","target":{"carbs":80,"fluid":24,"sodium":700},"hours":[{"hour":"Hour 1","carbs":60,"fluid":20,"sodium":500}]} race or long-session fueling hour by hour against per-hour targets
+{"type":"sweatrate","before":173.4,"after":171.2,"drank":20,"minutes":75,"unit":"lb","conditions":"68°F trainer"} his sweat rate from weights before and after; drank is oz (ml when unit is kg)
+{"type":"openwater","place":"Cambridge, MD","water":74.8,"air":66,"unit":"f","wind":"NE 8 mph","chop":"light","current":"...","sights":["..."]} open-water swim conditions with the wetsuit rule; chop is flat, light, moderate or rough; only from a search you just made
+{"type":"cutoffs","race":"...","legs":[{"leg":"Swim","cutoff":"09:10","projected":"08:55"}]} race cutoffs against his projected times of day, 24-hour
+{"type":"paceband","race":"1:55 half","distance":13.1,"unit":"mi","pace":526} a pace band; pace is seconds per mile or km
+{"type":"poolset","pool":"25y","sets":[{"part":"Main","reps":8,"distance":100,"stroke":"free","sendoff":"2:10","note":"hold 1:55"}]} a swim workout written out; pool is 25y, 25m or 50m
+{"type":"css","t400":470,"t200":222,"unit":"yd"} swim threshold pace and training paces from his 400 and 200 time trials, in seconds
+{"type":"formcurve","race":"2027-09-18","days":[{"date":"2026-12-01","fitness":24,"fatigue":31}]} fitness, fatigue and form over weeks
+{"type":"wind","from":300,"speed":14,"gust":22,"unit":"mph","heading":270,"route":"..."} wind for a ride or run; from and heading in degrees; works out headwind and crosswind; only from a search you just made
+{"type":"caffeine","bed":"21:30","half":5,"doses":[{"at":"06:30","mg":200,"label":"pre-workout"}]} how much caffeine is left at bedtime
+{"type":"rounds","sport":"Muay Thai","you":"Tyler","them":"Partner","rounds":[{"you":10,"them":9,"note":"..."}]} a 10-point-must scorecard for sparring or a fight
+{"type":"belt","art":"BJJ","belt":"white","stripes":2,"hours":96,"next":150,"since":"2026-03-01","working":["..."]} a martial arts rank; belt is white, grey, yellow, orange, green, blue, purple, brown or black
+{"type":"exposure","aperture":2.8,"shutter":"1/500","iso":200,"lens":"...","scene":"..."} camera settings with their exposure value and what the shutter does
+{"type":"golden","place":"West Point, NY","date":"2026-12-19","blueAm":"06:45","sunrise":"07:16","goldenAm":"07:56","goldenPm":"15:47","sunset":"16:31","bluePm":"17:02"} blue and golden hour for a shoot, 24-hour; only from a search you just made
+{"type":"shotlist","client":"...","shots":[{"shot":"...","lens":"85mm","done":false,"must":true}]} a photo shoot's shot list
+{"type":"accountability","unit":"...","time":"06:55","assigned":34,"items":[{"label":"Present","count":29},{"label":"Sick call","count":2,"names":["..."]}]} a formation's accountability report
+{"type":"opord","situation":"...","mission":"...","execution":"...","sustainment":"...","command":"..."} a five-paragraph order
+{"type":"landnav","pace":64,"legs":[{"from":"Start","to":"Point 41","azimuth":72,"meters":640,"note":"..."}]} land nav legs with pace counts and back azimuths; pace is his paces per 100 m; add "mils":true for mils
+{"type":"phonetic","text":"TX-29"} spells something in the NATO alphabet
+{"type":"grades","course":"CH275","target":90,"items":[{"label":"WPR 1","weight":150,"score":86},{"label":"TEE","weight":250}]} grade math; leave out score for work still to come and it works out what he needs
 {"type":"keep","title":"Tonight"} keeps the graphic with exactly that title on his screen until he says otherwise, across visits; {"type":"release","title":"Tonight"} lets it go. Use them when he asks to keep, pin or leave something up, or to stop. A new graphic he wants kept from the start can carry "keep":true. At most four are kept.
 {"type":"clear"} when he asks to clear the screen; kept graphics stay.
 "time" in a timeline and "example", "unit", "prompt" and "why" are optional. Graphics follow the same rule as speech: only what he told you and well-established knowledge, never made-up figures about his life.

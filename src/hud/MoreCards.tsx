@@ -1,5 +1,6 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { Picture } from './Board';
+import { NicheCard } from './NicheCards';
 import type { MoreVisual } from './more';
 
 /* The drawings for the fifty extra kinds of graphic. Every field was checked in more.ts, so here they are only read. */
@@ -1056,6 +1057,6 @@ export function MoreCard({ visual }: { visual: MoreVisual }): ReactNode {
       );
     }
     default:
-      return null;
+      return <NicheCard visual={visual} />;
   }
 }

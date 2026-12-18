@@ -1,5 +1,5 @@
 /**
- * Fifty more kinds of graphic. Each is described by a small spec, and one
+ * Seventy more kinds of graphic: fifty general ones and twenty niche ones. Each is described by a small spec, and one
  * checker cleans the brain's JSON against it: text is clipped, numbers must be
  * real numbers, lists are capped, and anything not in the spec is dropped. A
  * graphic missing what it needs is not drawn. Cleaning is idempotent, so a kept
@@ -87,6 +87,27 @@ export const MORE = {
   alert: { name: 'Heads up', fields: { level: e('info', 'ok', 'warn', 'danger'), text: t(200), action: t(120) }, need: [['text']] },
   goal: { name: 'Goal', fields: { goal: t(80), due: day, milestones: a(o({ label: t(60), done: b }, ['label']), 8) }, need: [['goal']] },
   sleep: { name: 'Sleep', fields: { night: t(30), stages: a(o({ stage: e('awake', 'rem', 'core', 'deep'), minutes: n(0) }, ['stage', 'minutes']), 60), score: n(0, 100), bed: t(12), wake: t(12) }, need: [['stages', 1]] },
+  // Twenty niche ones (Dec 17): race day, the pool, the mat, the camera, the Army and the classroom.
+  fuelclock: { name: 'Race fueling', fields: { hours: a(o({ hour: t(12), carbs: n(0), fluid: n(0), sodium: n(0), note: t(40) }, ['hour']), 18), target: o({ carbs: n(0), fluid: n(0), sodium: n(0) }), fluidUnit: t(6) }, need: [['hours', 1]] },
+  sweatrate: { name: 'Sweat rate', fields: { before: n(1), after: n(1), drank: n(0), minutes: n(1), unit: e('lb', 'kg'), conditions: t(60) }, need: [['before'], ['after'], ['minutes']] },
+  openwater: { name: 'Open water', fields: { place: t(40), water: n(), air: n(), unit: e('f', 'c'), wind: t(30), chop: e('flat', 'light', 'moderate', 'rough'), current: t(60), sights: a(t(40), 5) }, need: [['water']] },
+  cutoffs: { name: 'Cutoffs', fields: { race: t(60), legs: a(o({ leg: t(24), cutoff: hm, projected: hm }, ['leg', 'cutoff']), 8) }, need: [['legs', 1]] },
+  paceband: { name: 'Pace band', fields: { race: t(40), distance: n(0.1, 200), unit: e('mi', 'km'), pace: n(60, 3600), start: n(0, 3600) }, need: [['distance'], ['pace']] },
+  poolset: { name: 'Swim set', fields: { pool: e('25y', '25m', '50m'), sets: a(o({ part: t(16), reps: n(1, 60), distance: n(0, 5000), stroke: t(20), sendoff: t(10), note: t(60) }, ['reps', 'distance']), 16) }, need: [['sets', 1]] },
+  css: { name: 'Swim threshold', fields: { t400: n(60, 3600), t200: n(30, 1800), unit: e('yd', 'm') }, need: [['t400'], ['t200']] },
+  formcurve: { name: 'Fitness and fatigue', fields: { days: a(o({ date: day, fitness: n(0), fatigue: n(0) }, ['date', 'fitness', 'fatigue']), 120), race: day }, need: [['days', 2]] },
+  wind: { name: 'Wind on the ride', fields: { from: n(0, 360), speed: n(0), gust: n(0), unit: t(6), heading: n(0, 360), route: t(40) }, need: [['from'], ['speed']] },
+  caffeine: { name: 'Caffeine', fields: { doses: a(o({ at: hm, mg: n(0, 1000), label: t(30) }, ['at', 'mg']), 8), bed: hm, half: n(2, 10) }, need: [['doses', 1], ['bed']] },
+  rounds: { name: 'Scorecard', fields: { sport: t(20), you: t(24), them: t(24), rounds: a(o({ you: n(0, 10), them: n(0, 10), note: t(60) }, ['you', 'them']), 12) }, need: [['rounds', 1]] },
+  belt: { name: 'Belt', fields: { art: t(20), belt: e('white', 'grey', 'yellow', 'orange', 'green', 'blue', 'purple', 'brown', 'black'), stripes: n(0, 4), hours: n(0), next: n(0), since: day, working: a(t(40), 6) }, need: [['belt']] },
+  exposure: { name: 'Exposure', fields: { aperture: n(0.7, 64), shutter: t(10), iso: n(25, 409600), lens: t(30), scene: t(60) }, need: [['aperture'], ['shutter'], ['iso']] },
+  golden: { name: 'Light', fields: { place: t(40), date: day, blueAm: hm, sunrise: hm, goldenAm: hm, goldenPm: hm, sunset: hm, bluePm: hm }, need: [['sunrise'], ['sunset']] },
+  shotlist: { name: 'Shot list', fields: { client: t(40), shots: a(o({ shot: t(60), lens: t(20), done: b, must: b }, ['shot']), 20) }, need: [['shots', 1]] },
+  accountability: { name: 'Accountability', fields: { unit: t(40), time: t(20), assigned: n(0), items: a(o({ label: t(30), count: n(0), names: a(t(30), 8) }, ['label', 'count']), 8) }, need: [['assigned'], ['items', 1]] },
+  opord: { name: 'Order', fields: { situation: t(300), mission: t(240), execution: t(400), sustainment: t(240), command: t(240) }, need: [['mission']] },
+  landnav: { name: 'Land nav', fields: { pace: n(30, 200), mils: b, legs: a(o({ from: t(16), to: t(16), azimuth: n(0, 6400), meters: n(1, 20000), note: t(60) }, ['to', 'azimuth', 'meters']), 10) }, need: [['legs', 1]] },
+  phonetic: { name: 'Phonetic', fields: { text: t(40) }, need: [['text']] },
+  grades: { name: 'Grade math', fields: { course: t(30), target: n(0, 100), items: a(o({ label: t(30), weight: n(0), score: n(0, 120) }, ['label', 'weight']), 12) }, need: [['items', 1]] },
 } satisfies Record<string, Kind>;
 
 export type MoreKind = keyof typeof MORE;
@@ -148,7 +169,7 @@ function clean(value: unknown, spec: Spec): unknown {
   }
 }
 
-/** The brain's JSON for one of the fifty, cleaned, or null when it is not one or lacks what it needs. */
+/** The brain's JSON for one of the seventy, cleaned, or null when it is not one or lacks what it needs. */
 export function readMore(type: string, raw: Record<string, unknown>, title: string): MoreVisual | null {
   if (!isMore(type)) return null;
   const kind: Kind = MORE[type];
@@ -164,6 +185,9 @@ export function readMore(type: string, raw: Record<string, unknown>, title: stri
   }
   if (type === 'matrix' && !['now', 'plan', 'hand', 'drop'].some((key) => out[key] !== undefined)) return null;
   if (type === 'gauge' && !((out.max as number) > (out.min as number))) return null;
+  if (type === 'grades' && !(out.items as Array<{ weight: number }>).some((item) => item.weight > 0)) return null;
+  if (type === 'css' && !((out.t400 as number) > (out.t200 as number))) return null;
+  if (type === 'phonetic' && !/[a-z0-9]/i.test(out.text as string)) return null;
   if (type === 'decision') {
     const width = (out.options as string[]).length;
     out.criteria = (out.criteria as Array<{ scores: number[] }>).filter((c) => c.scores.length === width);
