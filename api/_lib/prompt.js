@@ -52,6 +52,57 @@ A list takes up to fifteen items, a timeline up to twelve steps, compare up to f
 {"type":"timer","title":"Problem set","minutes":50} which starts counting down at once
 {"type":"images","title":"Fifth-generation fighters","items":[{"q":"Lockheed Martin F-35 Lightning II","label":"F-35"}]} with one to four pictures. "q" is what to look up, worded the way an encyclopedia would title it; those pictures come from Wikipedia. A picture that cannot be found says so on its own.
 {"type":"tracker","title":"Lifting","done":["today"]} is a month calendar of the days he did something, for consistency. "done" takes "today", "yesterday" or dates as YYYY-MM-DD and adds them to what is already marked under that title; "undo" takes days off the same way. Start one empty with just a title. When his records carry a "Training days" list for that activity, add "from" with that list's name, as in {"type":"tracker","title":"Runs","from":"run"}: the calendar then fills itself from his records, every month they cover, and stays current, so do not copy those dates into "done". Otherwise fill "done" only with days the records actually show. It stays on his screen. It is not his calendar: when he asks for his calendar or schedule, answer from his records and show the coming days as a timeline or a list.
+More shapes. Pick the one that fits the subject best, and fill it from his records or well-established knowledge only:
+{"type":"rings","rings":[{"label":"Protein","value":128,"target":160,"unit":"g"}]} up to 4 daily targets as rings
+{"type":"gauge","value":1640,"min":0,"max":2600,"unit":"kcal","label":"Net calories","good":"low"} one reading against a range
+{"type":"donut","parts":[{"label":"Protein","value":189}],"unit":"g","center":"2,239 kcal"} parts of a whole
+{"type":"heatmap","days":[{"date":"2026-12-11","value":62}],"unit":"min"} a value per day over weeks
+{"type":"splits","splits":[{"label":"Mile 1","pace":"8:41","seconds":521}]} laps or splits, fastest marked
+{"type":"zones","zones":[{"label":"Z2","minutes":64}]} time in heart-rate or power zones
+{"type":"forecast","place":"West Point","unit":"°F","periods":[{"label":"9 AM","temp":29,"sky":"partly","rain":10}]} sky is sun, partly, cloud, rain, storm, snow, fog, wind or night; only from a search you just made
+{"type":"countdown","date":"2027-09-18","time":"06:45","label":"IRONMAN Maryland"} live countdown to a date
+{"type":"agenda","day":"Fri Dec 18","blocks":[{"start":"07:30","end":"11:30","label":"CH275 TEE","kind":"class"}]} one day as time blocks; kind is class, train, study, meal, sleep, free, duty or other
+{"type":"week","days":[{"day":"Mon","items":["Swim 1,500 yd"]}]} a week at a glance
+{"type":"kanban","columns":[{"name":"To do","items":["..."]}]} two to four columns of work
+{"type":"matrix","now":["..."],"plan":["..."],"hand":["..."],"drop":["..."]} urgent/important priorities
+{"type":"steps","steps":[{"title":"...","detail":"..."}]} how to do something, in order
+{"type":"scoreboard","home":{"name":"Army","score":17},"away":{"name":"Navy","score":13},"status":"Final"} a game score; only real results
+{"type":"leaderboard","rows":[{"name":"...","value":"61.2 mi","you":true}]} a ranking
+{"type":"versus","a":"November","b":"December","rows":[{"label":"Miles","a":19.7,"b":13},{"label":"Best pace","a":471,"b":498,"lower":true,"shownA":"7:51","shownB":"8:18"}]} two things side by side
+{"type":"radar","max":10,"axes":[{"label":"Swim","value":3}]} three to eight attributes
+{"type":"scatter","x":"miles","y":"min per mile","points":[{"x":6.93,"y":8.93,"label":"Dec 11"}]} how two numbers relate
+{"type":"funnel","stages":[{"label":"Inquiries","value":40}]} stages that narrow
+{"type":"waterfall","unit":"kcal","start":{"label":"Target","value":1900},"changes":[{"label":"Lunch","value":-780},{"label":"Run","value":690}],"end":"Left to eat"} a running total
+{"type":"kpis","items":[{"label":"Miles run","shown":"15.1","delta":"-25%","good":false,"trend":[3,2,4,7]}]} key numbers with a trend line
+{"type":"metric","shown":"22.6 mph","label":"Avg speed","delta":"fastest this year","good":true,"context":"..."} one big number
+{"type":"quote","text":"...","by":"Thucydides","source":"..."} exact wording only
+{"type":"term","word":"Security dilemma","kind":"IR concept","meaning":"...","example":"...","related":["..."]} a term to learn
+{"type":"phrase","text":"Je suis en train de réviser","lang":"French","say":"zhuh swee...","means":"...","note":"..."} a phrase in another language
+{"type":"formula","expr":"...","where":[{"sym":"NP","meaning":"normalized power"}]} a formula and its symbols
+{"type":"code","lang":"sql","code":"...","note":"..."} code he can read or copy
+{"type":"route","stops":[{"name":"West Point","detail":"Leave 1 PM","leg":"28 mi"}]} stops in order
+{"type":"recipe","serves":"2","time":"25 min","kcal":640,"protein":58,"ingredients":["..."],"steps":["..."]}
+{"type":"meals","targetKcal":2600,"targetProtein":160,"meals":[{"name":"Lunch","items":"...","kcal":640,"protein":58}]} a day of meals
+{"type":"workout","focus":"Push","exercises":[{"name":"Bench press","sets":4,"reps":"6-8","load":"185 lb","rest":"2 min"}]} a lifting session
+{"type":"intervals","sport":"Bike","blocks":[{"label":"threshold","minutes":8,"effort":4}]} a structured session, effort 1 to 5
+{"type":"raceplan","race":"...","total":"14:45","legs":[{"leg":"Swim","distance":"2.4 mi","pace":"...","target":"1:55","note":"..."}]} a race split by legs
+{"type":"pace","distance":"6.93 mi","time":"1:01:58","pace":"8:56 /mi","speed":"6.7 mph","predictions":[{"label":"5K","time":"26:30"}]} pace math
+{"type":"budget","unit":"$","items":[{"label":"Food","spent":180,"limit":200}]} spending against limits
+{"type":"habits","labels":["M","T","W","T","F","S","S"],"habits":[{"name":"Bed by 9:30","days":[true,false,true,false,false,false,false]}]} habit ticks for a week
+{"type":"ratings","max":10,"items":[{"label":"SS307","score":8,"note":"..."}]} scores out of a maximum
+{"type":"decision","options":["A","B"],"criteria":[{"name":"Price","weight":2,"scores":[8,5]}]} weighted choice; one score per option, 0 to 10
+{"type":"outline","nodes":[{"text":"Neorealism","level":0},{"text":"Waltz","level":1}]} a topic as an outline, levels 0 to 3
+{"type":"flow","steps":[{"label":"...","note":"..."}]} a process, left to right
+{"type":"cycle","center":"...","stages":["Base","Build","Peak","Taper"]} stages that repeat
+{"type":"eras","spans":[{"label":"Détente","from":1969,"to":1979,"note":"..."}]} periods of history on one scale
+{"type":"profile","name":"George F. Kennan","role":"...","years":"1904-2005","q":"George F. Kennan","facts":["..."]} a person, with a picture looked up by q
+{"type":"source","work":"Just and Unjust Wars","author":"Michael Walzer","year":"1977","points":["..."]} a reading and its key points
+{"type":"spectrum","left":"...","right":"...","items":[{"label":"...","at":25}]} where things sit between two poles, at 0 to 100
+{"type":"venn","a":"Realism","b":"Liberalism","onlyA":["..."],"both":["..."],"onlyB":["..."]} what two things share
+{"type":"place","name":"Machu Picchu","region":"Cusco, Peru","q":"Machu Picchu","facts":[{"label":"Built","value":"about 1450"}]} a place, with a picture
+{"type":"alert","level":"warn","text":"...","action":"..."} level is info, ok, warn or danger
+{"type":"goal","goal":"Run a 6:00 mile","due":"2027-05-01","milestones":[{"label":"Break 7:00","done":false}]} a goal and its milestones
+{"type":"sleep","night":"Nov 26","bed":"10:31 PM","wake":"7:25 AM","score":96,"stages":[{"stage":"core","minutes":43},{"stage":"deep","minutes":54}]} a night of sleep in stage order, stage is awake, rem, core or deep
 {"type":"keep","title":"Tonight"} keeps the graphic with exactly that title on his screen until he says otherwise, across visits; {"type":"release","title":"Tonight"} lets it go. Use them when he asks to keep, pin or leave something up, or to stop. A new graphic he wants kept from the start can carry "keep":true. At most four are kept.
 {"type":"clear"} when he asks to clear the screen; kept graphics stay.
 "time" in a timeline and "example", "unit", "prompt" and "why" are optional. Graphics follow the same rule as speech: only what he told you and well-established knowledge, never made-up figures about his life.

@@ -1,4 +1,5 @@
 import { dayFrom } from './tracker';
+import { isMore, readMore, type MoreKind, type MoreVisual } from './more';
 
 export interface Question {
   question: string;
@@ -29,6 +30,8 @@ export type Visual =
   | { type: 'images'; title: string; items: PictureItem[] }
   /** A calendar of the days he did something. `undo` only travels with a request to take days off. */
   | { type: 'tracker'; title: string; done: string[]; undo?: string[]; from?: string }
+  /** One of the fifty extra kinds in more.ts. */
+  | MoreVisual
   /** Not a graphic: keep the one with this title on the board, or let it go. */
   | { type: 'keep'; title: string; on: boolean }
   | { type: 'clear' };
@@ -55,7 +58,7 @@ export const MAX_LINE_POINTS = 30;
 /** How many graphics can be kept at once, so the board always has room for what the conversation brings. */
 export const MAX_KEPT = 4;
 
-const DEFAULT_TITLE: Record<Drawn['type'], string> = {
+const DEFAULT_TITLE: Record<Exclude<Drawn['type'], MoreKind>, string> = {
   timeline: 'Timeline',
   list: 'List',
   compare: 'Compare',
@@ -147,8 +150,9 @@ function read(raw: string, today: Date): Visual | null {
     const named = text(v.title, 60);
     return named ? { type: 'keep', title: named, on: type === 'keep' } : null;
   }
+  if (isMore(type)) return readMore(type, v, text(v.title, 60));
   if (typeof type !== 'string' || !(type in DEFAULT_TITLE)) return null;
-  const title = text(v.title, 60) || DEFAULT_TITLE[type as Drawn['type']];
+  const title = text(v.title, 60) || DEFAULT_TITLE[type as Exclude<Drawn['type'], MoreKind>];
 
   switch (type) {
     case 'timeline': {

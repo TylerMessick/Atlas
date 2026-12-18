@@ -3,6 +3,8 @@ import { apiFetch } from '../api';
 import { Panel } from './charts';
 import { doneIn, isoDay, monthGrid, recordDays, streak } from './tracker';
 import type { Card, Drawn } from './visual';
+import { MoreCard } from './MoreCards';
+import { isMore } from './more';
 
 /** Tells Atlas about something he did on a card, in words it can answer. */
 type Act = (text: string) => void;
@@ -69,6 +71,7 @@ export function Board({ cards, slots = 2, hint, onAct, lead, onKeep, onChange, k
 }
 
 function Graphic({ visual, onAct, onChange, days }: { visual: Drawn; onAct?: Act; onChange?(visual: Drawn): void; days: Record<string, string[]> }) {
+  if (isMore(visual.type)) return <>{MoreCard({ visual: visual as Parameters<typeof MoreCard>[0]['visual'] })}</>;
   switch (visual.type) {
     case 'timeline':
       return (
@@ -580,7 +583,7 @@ function Pictures({ visual }: { visual: Extract<Drawn, { type: 'images' }> }) {
   );
 }
 
-function Picture({ by, value, label, delay }: { by: 'q' | 'page'; value: string; label?: string; delay: number }) {
+export function Picture({ by, value, label, delay }: { by: 'q' | 'page'; value: string; label?: string; delay: number }) {
   // undefined while looking, null when there is no picture.
   const [found, setFound] = useState<Found | null | undefined>(undefined);
   // The address came back but the picture itself would not load: say so rather than show a broken image.
