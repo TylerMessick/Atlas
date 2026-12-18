@@ -1,6 +1,7 @@
 // The store that a scheduled Claude task fills from Tyler's files (table public.atlas_library).
+// Atlas's tables live in the TrainX Supabase project, all named atlas_ and kept apart from TrainX's own (moved from Outranked, Dec 17).
 // The address is not a secret; reading the table needs the secret key, which lives only in the server environment.
-const DEFAULT_URL = 'https://wubgyuxmcettzeirirlu.supabase.co';
+const DEFAULT_URL = 'https://zrpoqvimoehwoanubjnd.supabase.co';
 // Every record gets its own room, so a long one can never push another out: the calendar, the tracker digest,
 // the food log, the activity log, the body log (sleep, health, lifts, weight) and the training days.
 const MAX_RECORD_CHARS = 9000;

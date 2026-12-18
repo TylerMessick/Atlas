@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { libraryKey } from './library.js';
 
-const STORE_URL = 'https://wubgyuxmcettzeirirlu.supabase.co';
+const STORE_URL = 'https://zrpoqvimoehwoanubjnd.supabase.co';
 const STATE_TTL_MS = 10 * 60 * 1000;
 export const SPOTIFY_SCOPES = 'user-read-playback-state user-modify-playback-state user-read-currently-playing';
 
